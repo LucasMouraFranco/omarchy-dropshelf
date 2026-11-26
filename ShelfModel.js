@@ -354,3 +354,98 @@ function placement(align, ax, ay, w, h, sw, sh, margin, gap) {
   y = Math.max(margin, Math.min(y, sh - h - margin))
   return { x: Math.round(x), y: Math.round(y) }
 }
+
+// ------------------------------------------------------------------ preview
+// Space shows a file the way Finder's Quick Look does. `peek` is what
+// bin/dropshelf-peek said about it (undefined while that is still running).
+
+// Formats Qt's image plugins read on a stock install.
+var PREVIEW_IMAGE = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "svgz", "tif", "tiff", "ico", "avif"]
+
+// "loading" | "missing" | "folder" | "image" | "pdf" | "video" | "audio" | "text" | "other"
+// A picture is shown straight away, before peek has answered.
+function previewKind(path, peek) {
+  var ext = extension(path)
+  if (!peek) return PREVIEW_IMAGE.indexOf(ext) !== -1 ? "image" : "loading"
+  if (peek.exists === false || peek.error) return "missing"
+  if (peek.dir) return "folder"
+  var mime = String(peek.mime || "").toLowerCase()
+  if (PREVIEW_IMAGE.indexOf(ext) !== -1 || /^image\/(png|jpeg|gif|webp|bmp|svg\+xml|tiff|x-icon|vnd\.microsoft\.icon|avif)$/.test(mime))
+    return "image"
+  if (ext === "pdf" || mime === "application/pdf") return "pdf"
+  if (mime.indexOf("video/") === 0 || (VIDEO.indexOf(ext) !== -1 && mime.indexOf("audio/") !== 0)) return "video"
+  if (mime.indexOf("audio/") === 0 || AUDIO.indexOf(ext) !== -1) return "audio"
+  if (typeof peek.text === "string") return "text"
+  return "other"
+}
+
+// 1536 -> { value: 1.5, unit: "KB" }. Decimal places only below 10.
+var SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"]
+function sizeParts(bytes) {
+  var n = Math.max(0, Number(bytes) || 0)
+  var i = 0
+  while (n >= 1024 && i < SIZE_UNITS.length - 1) {
+    n /= 1024
+    i++
+  }
+  var decimals = i === 0 || n >= 10 ? 0 : 1
+  var f = Math.pow(10, decimals)
+  var value = Math.round(n * f) / f
+  // 1023.6 KB rounds up to the next unit rather than reading "1024 KB".
+  if (value >= 1024 && i < SIZE_UNITS.length - 1) {
+    value = 1
+    i++
+    decimals = 1
+  }
+  return { value: value, unit: SIZE_UNITS[i], decimals: decimals }
+}
+
+// What Space previews, and from where. Like Quick Look:
+//   several selected  -> just those, from the first
+//   one selected      -> everything, from that one (arrows walk the shelf)
+//   none selected     -> everything, from the newest (the top of the stack)
+// `follow` says whether stepping should move the selection along too.
+function previewList(paths, selected, anchor) {
+  var chosen = selectedIn(paths, selected)
+  if (chosen.length > 1) return { paths: chosen, index: Math.max(0, chosen.indexOf(anchor)), follow: false }
+  if (chosen.length === 1) return { paths: paths.slice(), index: paths.indexOf(chosen[0]), follow: true }
+  return { paths: paths.slice(), index: paths.length - 1, follow: true }
+}
+
+// The preview's list after the shelf changed: what left the shelf drops out,
+// and the index stays on the same file, or the one that took its place.
+function prunePreview(list, index, paths) {
+  var on = {}
+  for (var i = 0; i < paths.length; i++) on[paths[i]] = true
+  var current = list[index]
+  var kept = list.filter(function(p) { return !!on[p] })
+  if (kept.length === 0) return { paths: [], index: -1 }
+  var at = kept.indexOf(current)
+  if (at < 0) {
+    // The file being shown went: show the next one that is left.
+    var before = 0
+    for (var j = 0; j < index && j < list.length; j++) if (on[list[j]]) before++
+    at = Math.min(before, kept.length - 1)
+  }
+  return { paths: kept, index: at }
+}
+
+// Arrow keys in the grid: left/right one tile, up/down one row, clamped.
+function stepIndex(index, count, columns, key) {
+  if (count <= 0) return -1
+  if (index < 0) return key === "left" || key === "up" ? count - 1 : 0
+  var step = key === "left" ? -1 : key === "right" ? 1 : key === "up" ? -columns : key === "down" ? columns : 0
+  var next = index + step
+  if (next < 0 || next >= count) return (key === "up" || key === "down") ? index : Math.max(0, Math.min(count - 1, next))
+  return next
+}
+
+// A PDF's body in the preview: the first page whole, as large as the box
+// allows, plus the thumbnail strip beside it. `aspect` is the page's width
+// over its height.
+function pdfBody(aspect, sidebar, boxWidth, boxHeight) {
+  var a = Number(aspect)
+  if (!(a > 0)) return { width: Math.round(boxWidth), height: Math.round(boxHeight) }
+  var pageWidth = Math.max(1, Math.min(boxWidth - sidebar, boxHeight * a))
+  return { width: Math.round(pageWidth + sidebar), height: Math.round(pageWidth / a) }
+}

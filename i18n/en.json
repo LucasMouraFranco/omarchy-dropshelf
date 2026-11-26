@@ -35,5 +35,28 @@
     "other": "Open the shelf (%1 items)"
   },
   "settings.rightClickHint": "Right-click the bar icon to open the shelf directly",
-  "shelf.pasteHint": "or click here and press Ctrl+V"
+  "shelf.pasteHint": "or click here and press Ctrl+V",
+  "preview.close": "Close preview (Space)",
+  "preview.open": "Open with the default app (Enter)",
+  "preview.previous": "Previous (←)",
+  "preview.next": "Next (→)",
+  "preview.position": "%1 of %2",
+  "preview.missing": "This file is gone",
+  "preview.noPreview": "No preview for this kind of file",
+  "preview.emptyFolder": "Empty folder",
+  "preview.items": {
+    "one": "%1 item",
+    "other": "%1 items"
+  },
+  "preview.firstEntries": "showing the first %1",
+  "preview.truncated": "showing the first %1",
+  "preview.size.B": "%1 bytes",
+  "preview.size.KB": "%1 KB",
+  "preview.size.MB": "%1 MB",
+  "preview.size.GB": "%1 GB",
+  "preview.size.TB": "%1 TB",
+  "preview.pages": {
+    "one": "%1 page",
+    "other": "%1 pages"
+  }
 }

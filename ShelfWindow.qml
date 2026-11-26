@@ -67,6 +67,155 @@ PanelWindow {
     anchorPath = r.anchor
     keys.forceActiveFocus()
     if (service) service.noteInteraction()
+    // Quick Look follows what you click.
+    if (previewing && selectedCount > 0) openPreview()
+  }
+
+  // Arrow keys in the grid move a single selection, as in Finder.
+  function moveSelection(direction) {
+    var from = anchorPath ? allPaths.indexOf(anchorPath) : -1
+    var to = ShelfModel.stepIndex(from, allPaths.length, columns, direction)
+    if (to < 0) return
+    var only = {}
+    only[allPaths[to]] = true
+    selected = only
+    anchorPath = allPaths[to]
+    grid.positionViewAtIndex(to, GridView.Contain)
+    if (service) service.noteInteraction()
+  }
+
+  // ------------------------------------------------------------ preview
+  // Space, as Quick Look: see ShelfModel.previewList for what it shows.
+  property var previewPaths: []
+  property int previewIndex: -1
+  // Stepping through the whole shelf moves the selection along with it.
+  property bool previewFollows: false
+  readonly property bool previewing: shown && previewIndex >= 0 && previewIndex < previewPaths.length
+  readonly property string previewPath: previewing ? previewPaths[previewIndex] : ""
+
+  function openPreview() {
+    var r = ShelfModel.previewList(allPaths, selected, anchorPath)
+    if (r.paths.length === 0 || r.index < 0) return
+    previewPaths = r.paths
+    previewIndex = r.index
+    previewFollows = r.follow
+    if (service) service.noteInteraction()
+  }
+
+  function closePreview() {
+    previewIndex = -1
+    previewPaths = []
+  }
+
+  function stepPreview(direction) {
+    if (!previewing) return
+    if (previewFollows && expandedView) {
+      // Walk the grid itself, and show whatever gets selected.
+      anchorPath = previewPath
+      moveSelection(direction)
+      previewPaths = allPaths.slice()
+      previewIndex = allPaths.indexOf(anchorPath)
+      return
+    }
+    var delta = direction === "left" || direction === "up" ? -1 : 1
+    previewIndex = Math.max(0, Math.min(previewPaths.length - 1, previewIndex + delta))
+    if (previewFollows && selectedCount === 1) {
+      var only = {}
+      only[previewPath] = true
+      selected = only
+      anchorPath = previewPath
+    }
+  }
+
+  // Files that leave the shelf leave the preview; a new one dropped on while
+  // stepping through everything joins it.
+  onAllPathsChanged: {
+    if (previewPaths.length === 0) return
+    var r = ShelfModel.prunePreview(previewPaths, previewIndex, allPaths)
+    if (r.index < 0) {
+      closePreview()
+      return
+    }
+    var current = r.paths[r.index]
+    previewPaths = previewFollows ? allPaths.slice() : r.paths
+    previewIndex = previewPaths.indexOf(current)
+  }
+
+  Binding {
+    target: win.service
+    property: "previewing"
+    value: win.previewing
+    when: !!win.service
+  }
+
+  function arrowName(key) {
+    return key === Qt.Key_Left ? "left" : key === Qt.Key_Right ? "right"
+      : key === Qt.Key_Up ? "up" : key === Qt.Key_Down ? "down" : ""
+  }
+
+  // Finder's keys, once the shelf has been clicked:
+  //   Space preview · arrows move (or step the preview) · Page Up/Down,
+  //   Home/End page through a PDF · Ctrl+V paste
+  //   Ctrl+A select all · Delete/Backspace remove selected
+  //   Enter open selected · Escape close the preview, deselect, then hide
+  function handleKey(event) {
+    if (!service) return
+    var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+    var arrow = arrowName(event.key)
+    if (previewing) {
+      if (event.key === Qt.Key_Space || event.key === Qt.Key_Escape) {
+        closePreview()
+        event.accepted = true
+        return
+      }
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        service.openPath(previewPath)
+        closePreview()
+        event.accepted = true
+        return
+      }
+      if (arrow !== "" && !ctrl) {
+        stepPreview(arrow)
+        event.accepted = true
+        return
+      }
+      if (preview.pageKey(event.key)) {
+        event.accepted = true
+        return
+      }
+      if (event.key === Qt.Key_C && ctrl && preview.copySelection()) {
+        event.accepted = true
+        return
+      }
+    }
+    if ((event.key === Qt.Key_V && ctrl)
+        || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
+      service.paste()
+      event.accepted = true
+    } else if (event.key === Qt.Key_A && ctrl) {
+      if (count > 1) {
+        service.setExpanded(true)
+        selectEverything()
+      }
+      event.accepted = true
+    } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+      if (selectedCount > 0) removeSelected()
+      event.accepted = true
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      var open = selectedCount > 0 ? selectedPaths : (count === 1 ? allPaths : [])
+      for (var i = 0; i < open.length && i < 10; i++) service.openPath(open[i])
+      event.accepted = true
+    } else if (event.key === Qt.Key_Space) {
+      openPreview()
+      event.accepted = true
+    } else if (arrow !== "" && expandedView && !ctrl) {
+      moveSelection(arrow)
+      event.accepted = true
+    } else if (event.key === Qt.Key_Escape) {
+      if (selectedCount > 0) clearSelection()
+      else service.hide()
+      event.accepted = true
+    }
   }
 
   function selectEverything() {
@@ -94,6 +243,7 @@ PanelWindow {
   property bool mapped: false
   onShownChanged: {
     clearSelection()
+    closePreview()
     if (shown) {
       unmap.stop()
       mapped = true
@@ -117,7 +267,10 @@ PanelWindow {
   WlrLayershell.namespace: "dropshelf"
   anchors { top: true; left: true; right: true; bottom: true }
   // Only the card takes input or drops; nothing at all while it fades out.
-  mask: Region { item: win.shown ? card : null }
+  mask: Region {
+    item: win.shown ? card : null
+    Region { item: win.previewing ? preview : null }
+  }
 
   Binding { target: win.contentItem; property: "LayoutMirroring.enabled"; value: Commons.I18n.rightToLeft }
   Binding { target: win.contentItem; property: "LayoutMirroring.childrenInherit"; value: true }
@@ -170,37 +323,11 @@ PanelWindow {
       onPressedChanged: if (pressed) keys.forceActiveFocus()
     }
 
-    // Finder's keys, once the shelf has been clicked:
-    //   Ctrl+V paste · Ctrl+A select all · Delete/Backspace remove selected
-    //   Enter open selected · Escape deselect, then hide
+    // The shelf's keys (see handleKey), once it has been clicked.
     Item {
       id: keys
       focus: true
-      Keys.onPressed: function(event) {
-        if (!win.service) return
-        if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
-            || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
-          win.service.paste()
-          event.accepted = true
-        } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
-          if (win.count > 1) {
-            win.service.setExpanded(true)
-            win.selectEverything()
-          }
-          event.accepted = true
-        } else if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
-          if (win.selectedCount > 0) win.removeSelected()
-          event.accepted = true
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          var open = win.selectedCount > 0 ? win.selectedPaths : (win.count === 1 ? win.allPaths : [])
-          for (var i = 0; i < open.length && i < 10; i++) win.service.openPath(open[i])
-          event.accepted = true
-        } else if (event.key === Qt.Key_Escape) {
-          if (win.selectedCount > 0) win.clearSelection()
-          else win.service.hide()
-          event.accepted = true
-        }
-      }
+      Keys.onPressed: function(event) { win.handleKey(event) }
     }
 
     DropArea {
@@ -484,6 +611,34 @@ PanelWindow {
         }
       }
     }
+  }
+
+  // Quick Look, in the middle of the screen.
+  Preview {
+    id: preview
+    service: win.service
+    path: win.previewPath
+    position: win.previewIndex + 1
+    total: win.previewPaths.length
+    maxWidth: Math.min(win.width * 0.7, Style.space(960))
+    maxHeight: Math.min(win.height * 0.8, Style.space(760))
+    tallMaxHeight: win.height * 0.9
+    // Screen pixels, whatever the language, like the shelf.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
+    x: Math.round((win.width - width) / 2)
+    y: Math.round((win.height - height) / 2)
+    onCloseRequested: win.closePreview()
+    onOpenRequested: {
+      win.service.openPath(win.previewPath)
+      win.closePreview()
+    }
+    onStepRequested: function(delta) { win.stepPreview(delta < 0 ? "left" : "right") }
+    onPressed: {
+      keys.forceActiveFocus()
+      if (win.service) win.service.noteInteraction()
+    }
+    onKeyPressed: function(event) { win.handleKey(event) }
   }
 
   // --------------------------------------------------------------- pieces

@@ -5,7 +5,7 @@ const path = require("path")
 
 const source = fs.readFileSync(path.join(__dirname, "..", "ShelfModel.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const M = new Function(source + "\nreturn { isSafePath, sanitizeItems, parseStore, serialize, withAdded, without, pathFromUrl, uriFromPath, uriList, splitUrls, baseName, extension, isImage, glyphFor, clipName, clampText, isInside, screenIndexAt, placement, stackCards, selectClick, selectAll, selectedIn, dragSet, droppedElsewhere, bytesFormat, nameFromFormat, sniffImage, droppedFileName, MAX_ITEMS }")()
+const M = new Function(source + "\nreturn { isSafePath, sanitizeItems, parseStore, serialize, withAdded, without, pathFromUrl, uriFromPath, uriList, splitUrls, baseName, extension, isImage, glyphFor, clipName, clampText, isInside, screenIndexAt, placement, stackCards, selectClick, selectAll, selectedIn, dragSet, droppedElsewhere, bytesFormat, nameFromFormat, sniffImage, droppedFileName, previewKind, sizeParts, previewList, prunePreview, stepIndex, pdfBody, MAX_ITEMS }")()
 
 let passed = 0
 function test(name, fn) {
@@ -240,6 +240,72 @@ test("names for dropped bytes are safe and honest", () => {
     const out = M.droppedFileName(n, "", png, d)
     assert.ok(!out.includes("/") && !out.startsWith("."), out)
   }
+})
+
+test("preview kind comes from the extension and what peek found", () => {
+  assert.strictEqual(M.previewKind("/a.txt", undefined), "loading")
+  assert.strictEqual(M.previewKind("/a.png", undefined), "image")
+  assert.strictEqual(M.previewKind("/a.png", { exists: false }), "missing")
+  assert.strictEqual(M.previewKind("/a", { exists: true, dir: true }), "folder")
+  assert.strictEqual(M.previewKind("/a.PNG", { exists: true, mime: "image/png" }), "image")
+  assert.strictEqual(M.previewKind("/shot", { exists: true, mime: "image/jpeg" }), "image")
+  // A format Qt cannot draw is not an image preview.
+  assert.strictEqual(M.previewKind("/a.heic", { exists: true, mime: "image/heic" }), "other")
+  assert.strictEqual(M.previewKind("/doc", { exists: true, mime: "application/pdf" }), "pdf")
+  assert.strictEqual(M.previewKind("/clip.mp4", { exists: true, mime: "video/mp4" }), "video")
+  assert.strictEqual(M.previewKind("/song.mp3", { exists: true, mime: "audio/mpeg" }), "audio")
+  // An .mp4 holding only sound is audio.
+  assert.strictEqual(M.previewKind("/voice.mp4", { exists: true, mime: "audio/mp4" }), "audio")
+  assert.strictEqual(M.previewKind("/notes", { exists: true, mime: "text/plain", text: "hi" }), "text")
+  assert.strictEqual(M.previewKind("/empty.txt", { exists: true, mime: "inode/x-empty", text: "" }), "text")
+  assert.strictEqual(M.previewKind("/a.docx", { exists: true, mime: "application/zip" }), "other")
+})
+
+test("sizes read like a file manager's", () => {
+  assert.deepStrictEqual(M.sizeParts(0), { value: 0, unit: "B", decimals: 0 })
+  assert.deepStrictEqual(M.sizeParts(1023), { value: 1023, unit: "B", decimals: 0 })
+  assert.deepStrictEqual(M.sizeParts(1536), { value: 1.5, unit: "KB", decimals: 1 })
+  assert.deepStrictEqual(M.sizeParts(15 * 1024 * 1024), { value: 15, unit: "MB", decimals: 0 })
+  assert.deepStrictEqual(M.sizeParts(1024 * 1024 - 1), { value: 1, unit: "MB", decimals: 1 })
+  assert.deepStrictEqual(M.sizeParts("junk"), { value: 0, unit: "B", decimals: 0 })
+})
+
+test("space previews the selection, or the whole shelf", () => {
+  const paths = ["/a", "/b", "/c", "/d"]
+  assert.deepStrictEqual(M.previewList(paths, {}, ""), { paths, index: 3, follow: true })
+  assert.deepStrictEqual(M.previewList(paths, { "/b": true }, "/b"), { paths, index: 1, follow: true })
+  assert.deepStrictEqual(M.previewList(paths, { "/d": true, "/b": true }, "/d"),
+    { paths: ["/b", "/d"], index: 1, follow: false })
+  assert.deepStrictEqual(M.previewList(paths, { "/d": true, "/b": true }, "/zz"),
+    { paths: ["/b", "/d"], index: 0, follow: false })
+})
+
+test("the preview keeps its place as files leave the shelf", () => {
+  const list = ["/a", "/b", "/c"]
+  assert.deepStrictEqual(M.prunePreview(list, 2, ["/a", "/c"]), { paths: ["/a", "/c"], index: 1 })
+  assert.deepStrictEqual(M.prunePreview(list, 1, ["/a", "/c"]), { paths: ["/a", "/c"], index: 1 })
+  assert.deepStrictEqual(M.prunePreview(list, 2, ["/a", "/b"]), { paths: ["/a", "/b"], index: 1 })
+  assert.deepStrictEqual(M.prunePreview(list, 0, []), { paths: [], index: -1 })
+})
+
+test("arrow keys walk the grid", () => {
+  assert.strictEqual(M.stepIndex(-1, 6, 4, "right"), 0)
+  assert.strictEqual(M.stepIndex(-1, 6, 4, "left"), 5)
+  assert.strictEqual(M.stepIndex(0, 6, 4, "left"), 0)
+  assert.strictEqual(M.stepIndex(5, 6, 4, "right"), 5)
+  assert.strictEqual(M.stepIndex(1, 6, 4, "down"), 5)
+  assert.strictEqual(M.stepIndex(2, 6, 4, "down"), 2)
+  assert.strictEqual(M.stepIndex(5, 6, 4, "up"), 1)
+  assert.strictEqual(M.stepIndex(0, 0, 4, "up"), -1)
+})
+
+test("a PDF page is shown whole, beside its thumbnails", () => {
+  // A4 portrait in a wide box: the height decides.
+  assert.deepStrictEqual(M.pdfBody(595 / 842, 90, 900, 700), { width: Math.round(700 * 595 / 842 + 90), height: 700 })
+  // Landscape in a narrow box: the width decides.
+  assert.deepStrictEqual(M.pdfBody(842 / 595, 0, 600, 700), { width: 600, height: Math.round(600 * 595 / 842) })
+  // Not known yet: the whole box.
+  assert.deepStrictEqual(M.pdfBody(0, 90, 900, 700), { width: 900, height: 700 })
 })
 
 console.log("shelf-model: " + passed + " passed")

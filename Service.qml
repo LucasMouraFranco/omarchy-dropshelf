@@ -60,6 +60,8 @@ Item {
   property int outgoingDrags: 0
   property bool hovered: false
   property bool dragHovering: false
+  // A file is open in the Space preview (kept current by ShelfWindow).
+  property bool previewing: false
 
   readonly property int count: items.length
 
@@ -153,7 +155,7 @@ Item {
     rearmAutoHide()
   }
 
-  readonly property bool canAutoHide: shelfShown && outgoingDrags === 0 && !hovered && !dragHovering
+  readonly property bool canAutoHide: shelfShown && outgoingDrags === 0 && !hovered && !dragHovering && !previewing
     && (!pinned || items.length === 0)
 
   // Driven only from here: a `running` binding would be broken by the first
@@ -599,6 +601,7 @@ Item {
         expanded: root.expanded,
         hovered: root.hovered,
         dragHovering: root.dragHovering,
+        previewing: root.previewing,
         outgoingDrags: root.outgoingDrags,
         watching: watchProc.running,
         shakeStrength: root.clampedStrength,

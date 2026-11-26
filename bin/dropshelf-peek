@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Describe one file for the Space preview, as a JSON object on stdout.
+
+    dropshelf-peek -- /absolute/path
+
+Always prints: exists, dir, size, mtime (seconds), mime.
+Folders add `entries` (name, dir; folders first, at most MAX_ENTRIES) and
+`total`. Text files add `text`, the first MAX_TEXT bytes decoded as UTF-8,
+and `truncated`. Nothing is ever written, and the path arrives as argv,
+never through a shell.
+"""
+
+import json
+import mimetypes
+import os
+import stat
+import subprocess
+import sys
+
+MAX_TEXT = 64 * 1024
+MAX_ENTRIES = 300
+SNIFF = 8192
+
+# Application types that are text in all but name.
+TEXT_MIMES = {
+    "application/json", "application/xml", "application/javascript",
+    "application/x-javascript", "application/ecmascript", "application/x-sh",
+    "application/x-shellscript", "application/toml", "application/x-yaml",
+    "application/yaml", "application/sql", "application/x-ruby",
+    "application/x-python", "application/x-perl", "application/x-php",
+    "application/x-desktop", "application/x-subrip", "inode/x-empty",
+}
+
+
+def mime_of(path):
+    try:
+        out = subprocess.run(
+            ["file", "-b", "-L", "--mime-type", "--", path],
+            capture_output=True, text=True, timeout=2, check=False,
+        ).stdout.strip()
+        if "/" in out:
+            return out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    guessed, _ = mimetypes.guess_type(path)
+    return guessed or "application/octet-stream"
+
+
+def looks_textual(head):
+    if b"\0" in head:
+        return False
+    try:
+        head.decode("utf-8")
+        return True
+    except UnicodeDecodeError as err:
+        # A multi-byte character cut off at the end of the sample is fine.
+        return err.start >= len(head) - 3
+
+
+def read_text(path, size):
+    with open(path, "rb") as f:
+        data = f.read(MAX_TEXT)
+    truncated = size > len(data)
+    if truncated:
+        cut = data.rfind(b"\n")
+        if cut > MAX_TEXT // 2:
+            data = data[: cut + 1]
+    return data.decode("utf-8", errors="replace"), truncated
+
+
+def list_dir(path):
+    entries = []
+    total = 0
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                total += 1
+                if len(entries) >= MAX_ENTRIES * 4:
+                    continue
+                try:
+                    is_dir = entry.is_dir()
+                except OSError:
+                    is_dir = False
+                entries.append({"name": entry.name, "dir": is_dir})
+    except OSError:
+        return [], 0
+    entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
+    return entries[:MAX_ENTRIES], total
+
+
+def describe(path):
+    if not path.startswith("/") or "\0" in path or len(path) > 4096:
+        return {"error": "give an absolute path"}
+    try:
+        st = os.stat(path)
+    except OSError:
+        return {"exists": False, "dir": False, "size": 0, "mtime": 0, "mime": ""}
+    out = {
+        "exists": True,
+        "dir": stat.S_ISDIR(st.st_mode),
+        "size": int(st.st_size),
+        "mtime": int(st.st_mtime),
+        "mime": "inode/directory" if stat.S_ISDIR(st.st_mode) else "",
+    }
+    if out["dir"]:
+        out["entries"], out["total"] = list_dir(path)
+        return out
+    if not stat.S_ISREG(st.st_mode):
+        out["mime"] = "inode/special"
+        return out
+    out["mime"] = mime_of(path)
+    mime = out["mime"]
+    textual_mime = mime.startswith("text/") or mime in TEXT_MIMES or mime.endswith("+xml") or mime.endswith("+json")
+    # Images, PDFs and media are shown by the shelf itself; only sniff the rest.
+    if mime.split("/")[0] in ("image", "video", "audio") or mime == "application/pdf":
+        return out
+    try:
+        with open(path, "rb") as f:
+            head = f.read(SNIFF)
+        if b"\0" not in head and (textual_mime or looks_textual(head)):
+            out["text"], out["truncated"] = read_text(path, out["size"])
+    except OSError:
+        pass
+    return out
+
+
+def main(argv):
+    if argv and argv[0] == "--":
+        argv = argv[1:]
+    if len(argv) != 1:
+        sys.stderr.write("usage: dropshelf-peek -- /absolute/path\n")
+        return 2
+    sys.stdout.write(json.dumps(describe(argv[0])))
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

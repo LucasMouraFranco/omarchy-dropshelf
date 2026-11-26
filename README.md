@@ -37,9 +37,25 @@ Needs Hyprland and `python3`, both of which Omarchy already has.
   between. Ctrl+Shift-click adds a range. Clicking between files clears the
   selection. Drag any selected file to take the whole selection; drag an
   unselected one to take just that file.
-- **Keys**, once you've clicked the shelf: Ctrl+V pastes, Ctrl+A selects all, Delete or
+- **Preview with Space**, like Quick Look. Select a file and press Space to see
+  it in a card in the middle of the screen; Space or Escape closes it. Arrow
+  keys step to the next file, and the selection follows. With several files
+  selected, the arrows step through just those. With nothing selected, Space
+  starts from the top of the stack. Enter (or the ↗ button) opens the file in
+  its app.
+  - Pictures (animated GIFs and WebPs play), text and code, and folders (their
+    contents) are shown by the shelf itself.
+  - PDFs open with the whole first page in view, sharp on scaled screens, and
+    scroll page after page. A strip of thumbnails down the side jumps to any
+    page, and Page Up/Down and Home/End page through.
+  - Video and sound play straight away; click to pause, click the bar to seek.
+  - PDFs need `qt6-webengine` and video and sound need `qt6-multimedia`.
+    Without them, those files get the plain card.
+  - Anything else shows its icon, kind, size and date.
+- **Keys**, once you've clicked the shelf: Space previews, the arrow keys move
+  the selection in the grid, Ctrl+V pastes, Ctrl+A selects all, Delete or
   Backspace takes the selection off the shelf, Enter opens it, and Escape
-  deselects, then hides the shelf.
+  closes the preview, then deselects, then hides the shelf.
 - Double-click a file to open it, middle-click to open its folder, or hover
   and click × to take it off the shelf.
 - **Move the shelf** by dragging its top row, the grab handle. It stays where
@@ -150,6 +166,7 @@ node tests/shelf-model.test.js
 python3 -I tests/test_shake.py
 python3 -I tests/test_pointer_target.py
 python3 -I tests/test_paste.py
+python3 -I tests/test_peek.py
 omarchy plugin validate .
 ```
 
