@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Turn whatever is on the Wayland clipboard into things to put on the shelf.
+
+    dropshelf-paste <clips-dir>   ->   {"paths": ["/abs/path", ...]}
+
+In order of preference:
+  1. Copied files (text/uri-list, or GNOME's x-special/gnome-copied-files):
+     their paths, as they are. Web addresses among them become link clips.
+  2. A copied image (a screenshot, "Copy image" in a browser): saved into
+     <clips-dir> as image-<time>.<ext>.
+  3. Text: a single absolute path to something that exists, or a file:// URI,
+     is that file; anything else is saved as a text clip, link-<time>.txt for a
+     lone web address and clip-<time>.txt otherwise.
+
+The clipboard is untrusted: nothing from it is executed, files are only ever
+written inside <clips-dir> under names made here, and every read is capped.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from urllib.parse import unquote, urlsplit
+
+MAX_TEXT = 1024 * 1024
+MAX_IMAGE = 64 * 1024 * 1024
+MAX_LIST = 1024 * 1024
+MAX_ITEMS = 200
+
+IMAGE_TYPES = [
+    ("image/png", "png"),
+    ("image/jpeg", "jpg"),
+    ("image/webp", "webp"),
+    ("image/gif", "gif"),
+    ("image/avif", "avif"),
+    ("image/bmp", "bmp"),
+]
+TEXT_TYPES = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"]
+
+
+def read(args, limit, timeout=3.0):
+    """stdout of a command, or None if it failed or ran past `limit` bytes."""
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    try:
+        data = proc.stdout.read(limit + 1)
+        proc.stdout.close()
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        return None
+    if len(data) > limit:
+        proc.kill()
+        return None
+    return data if proc.returncode == 0 else None
+
+
+def clipboard_types():
+    data = read(["wl-paste", "--list-types"], 64 * 1024)
+    if data is None:
+        return []
+    return [t.strip() for t in data.decode("utf-8", "replace").splitlines() if t.strip()]
+
+
+def clipboard(mime, limit):
+    return read(["wl-paste", "--no-newline", "--type", mime], limit)
+
+
+def safe_path(path):
+    return (isinstance(path, str) and 1 < len(path) <= 4096 and path.startswith("/")
+            and "\n" not in path and "\r" not in path and "\0" not in path)
+
+
+def path_from_uri(uri):
+    parts = urlsplit(uri.strip())
+    if parts.scheme != "file" or parts.netloc not in ("", "localhost"):
+        return None
+    path = unquote(parts.path)
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return path if safe_path(path) else None
+
+
+def is_web(text):
+    t = text.strip()
+    return (t.startswith("http://") or t.startswith("https://")) and len(t) <= 8192 \
+        and not any(c.isspace() for c in t)
+
+
+def parse_uri_list(text):
+    """Files and web links from a text/uri-list (or gnome-copied-files) body."""
+    files, links = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line in ("copy", "cut"):
+            continue
+        path = path_from_uri(line)
+        if path:
+            files.append(path)
+        elif is_web(line):
+            links.append(line)
+    return files[:MAX_ITEMS], links[:MAX_ITEMS]
+
+
+def stamp():
+    t = time.time()
+    return time.strftime("%Y%m%d-%H%M%S", time.localtime(t)) + "-%03d" % int((t % 1) * 1000)
+
+
+def save(clips_dir, prefix, ext, data):
+    os.makedirs(clips_dir, exist_ok=True)
+    base = "%s-%s" % (prefix, stamp())
+    for n in range(100):
+        name = "%s%s.%s" % (base, "" if n == 0 else "-%d" % n, ext)
+        path = os.path.join(clips_dir, name)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return path
+    return None
+
+
+def save_text(clips_dir, text):
+    if not text.strip():
+        return None
+    body = text if text.endswith("\n") else text + "\n"
+    return save(clips_dir, "link" if is_web(text) else "clip", "txt", body.encode("utf-8"))
+
+
+def text_to_paths(clips_dir, text):
+    stripped = text.strip()
+    # One path or file:// URI per line, all of them real: those files.
+    lines = [l.strip() for l in stripped.splitlines() if l.strip()]
+    if lines and len(lines) <= MAX_ITEMS:
+        paths = []
+        for line in lines:
+            path = path_from_uri(line) if line.startswith("file://") else (
+                os.path.expanduser(line) if line.startswith("~/") else line)
+            if not safe_path(path) or not os.path.exists(path):
+                paths = None
+                break
+            paths.append(path.rstrip("/") if len(path) > 1 else path)
+        if paths:
+            return paths
+    saved = save_text(clips_dir, text)
+    return [saved] if saved else []
+
+
+def paste(clips_dir):
+    types = clipboard_types()
+    if not types:
+        return []
+
+    for mime in ("text/uri-list", "x-special/gnome-copied-files"):
+        if mime in types:
+            data = clipboard(mime, MAX_LIST)
+            if data:
+                files, links = parse_uri_list(data.decode("utf-8", "replace"))
+                if files or links:
+                    out = list(files)
+                    for link in links:
+                        saved = save_text(clips_dir, link)
+                        if saved:
+                            out.append(saved)
+                    return out
+
+    for mime, ext in IMAGE_TYPES:
+        if mime in types:
+            data = clipboard(mime, MAX_IMAGE)
+            if data:
+                saved = save(clips_dir, "image", ext, data)
+                return [saved] if saved else []
+
+    for mime in TEXT_TYPES:
+        if mime in types:
+            data = clipboard(mime, MAX_TEXT)
+            if data is not None:
+                return text_to_paths(clips_dir, data.decode("utf-8", "replace"))
+    return []
+
+
+def main(argv):
+    if len(argv) != 1 or not safe_path(argv[0]):
+        print(json.dumps({"paths": [], "error": "usage: dropshelf-paste <clips-dir>"}))
+        return 2
+    try:
+        paths = paste(argv[0])
+    except OSError as e:
+        print(json.dumps({"paths": [], "error": str(e)}))
+        return 1
+    print(json.dumps({"paths": paths}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

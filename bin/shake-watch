@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Watch the Hyprland pointer and print `shake X Y` when it is shaken.
+
+Wayland gives no client the global pointer, so this asks Hyprland for it over
+its request socket. A request is a few microseconds; the loop polls fast only
+while the pointer is moving and slows right down when it is still.
+
+A shake is a run of quick direction reversals on one axis: each leg at least
+`distance` logical pixels long and covered fast. --strength 1..10 sets how
+much of that it takes. Shakes over a fullscreen window are ignored.
+
+Output is one line per shake on stdout: `shake <x> <y>` in Hyprland's global
+layout coordinates. Diagnostics go to stderr. Exits when stdout closes or its
+parent (the shell) goes away.
+"""
+
+import argparse
+import json
+import os
+import socket
+import sys
+import time
+from collections import deque
+
+
+class AxisTracker:
+    """Counts direction reversals along one axis, and how long each leg took."""
+
+    def __init__(self, distance):
+        self.distance = distance
+        self.reset(None, 0.0)
+
+    def reset(self, value, t):
+        self.anchor = value  # where the current leg started
+        self.peak = value    # furthest point reached on the current leg
+        self.peak_t = t
+        self.leg_t = t       # when the current leg started
+        self.direction = 0
+
+    def feed(self, t, value):
+        """Returns the duration of the leg this sample closed, else None."""
+        if self.anchor is None:
+            self.reset(value, t)
+            return None
+        if self.direction == 0:
+            if abs(value - self.anchor) >= self.distance:
+                self.direction = 1 if value > self.anchor else -1
+                self.peak, self.peak_t = value, t
+            return None
+        if (value - self.peak) * self.direction > 0:
+            self.peak, self.peak_t = value, t
+            return None
+        # Moving back: a reversal once it has come back far enough from a leg
+        # that was itself long enough.
+        retreat = abs(self.peak - value)
+        leg = abs(self.peak - self.anchor)
+        if leg >= self.distance and retreat >= self.distance * 0.5:
+            duration = self.peak_t - self.leg_t
+            self.anchor, self.leg_t = self.peak, self.peak_t
+            self.peak, self.peak_t = value, t
+            self.direction = -self.direction
+            return duration
+        return None
+
+
+class ShakeDetector:
+    """A shake: `reversals` legs in a row on one axis, each at least
+    `distance` px long and covered within `max_leg_ms`. A slow leg, or a
+    pause, starts the count over, which is what keeps ordinary back-and-forth
+    pointing (scrubbing, selecting text) from counting."""
+
+    def __init__(self, reversals=5, distance=70, max_leg_ms=250, cooldown_ms=1200):
+        self.reversals = reversals
+        self.max_leg = max_leg_ms / 1000.0
+        self.window = reversals * self.max_leg + 0.1
+        self.cooldown = cooldown_ms / 1000.0
+        self.axes = (AxisTracker(distance), AxisTracker(distance))
+        self.events = (deque(), deque())
+        self.last_fire = -1e9
+        self.last_move = None
+
+    def _reset(self, t):
+        for axis, events in zip(self.axes, self.events):
+            axis.reset(None, t)
+            events.clear()
+
+    def feed(self, t, x, y):
+        """Feed one sample (seconds, px, px). Returns True on a shake."""
+        if self.last_move is not None and t - self.last_move > self.max_leg:
+            self._reset(t)
+        fired = False
+        for axis, events, value in zip(self.axes, self.events, (x, y)):
+            duration = axis.feed(t, value)
+            if duration is not None:
+                if duration > self.max_leg:
+                    events.clear()
+                else:
+                    events.append(t)
+            while events and t - events[0] > self.window:
+                events.popleft()
+            if len(events) >= self.reversals and t - self.last_fire >= self.cooldown:
+                fired = True
+        if fired:
+            self.last_fire = t
+            self._reset(t)
+        return fired
+
+    def moved(self, t):
+        self.last_move = t
+
+
+def strength_preset(strength):
+    """1 (needs a long, wide, fast shake) .. 10 (a short flick will do)."""
+    s = max(1, min(10, int(strength)))
+    t = (s - 1) / 9.0
+    if s <= 3:
+        reversals = 6
+    elif s <= 6:
+        reversals = 5
+    elif s <= 9:
+        reversals = 4
+    else:
+        reversals = 3
+    return dict(
+        reversals=reversals,
+        distance=round(90 - 60 * t),
+        max_leg_ms=round(200 + 150 * t),
+    )
+
+
+LEGACY = {"low": 3, "medium": 5, "high": 8}
+
+
+def socket_path():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not runtime or not signature:
+        return None
+    return os.path.join(runtime, "hypr", signature, ".socket.sock")
+
+
+def request(path, command):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        s.connect(path)
+        s.sendall(command)
+        chunks = []
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if sum(len(c) for c in chunks) > 65536:
+                break
+    return json.loads(b"".join(chunks).decode("utf-8", "replace"))
+
+
+def cursor_pos(path):
+    data = request(path, b"j/cursorpos")
+    return int(data["x"]), int(data["y"])
+
+
+def fullscreen_focused(path):
+    """Whether the focused window is fullscreen: a game or a video, where
+    shaking the mouse means something else."""
+    try:
+        data = request(path, b"j/activewindow")
+        return bool(data) and int(data.get("fullscreen") or 0) >= 2
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--strength", type=int, default=None,
+                        help="1 (hard to set off) .. 10 (easy)")
+    parser.add_argument("--sensitivity", choices=sorted(LEGACY),
+                        help="older Low/Medium/High setting; --strength wins")
+    parser.add_argument("--allow-fullscreen", action="store_true",
+                        help="also fire over fullscreen windows")
+    parser.add_argument("--fast-ms", type=int, default=16)
+    parser.add_argument("--idle-ms", type=int, default=100)
+    args = parser.parse_args(argv)
+
+    path = socket_path()
+    if not path:
+        print("shake-watch: not running under Hyprland", file=sys.stderr)
+        return 1
+
+    strength = args.strength if args.strength is not None else LEGACY.get(args.sensitivity or "", 4)
+    detector = ShakeDetector(**strength_preset(strength))
+    parent = os.getppid()
+    last = None
+    failures = 0
+    while True:
+        if os.getppid() != parent:
+            return 0
+        now = time.monotonic()
+        try:
+            pos = cursor_pos(path)
+            failures = 0
+        except (OSError, ValueError, KeyError, TypeError):
+            failures += 1
+            if failures > 50:
+                print("shake-watch: lost the Hyprland socket", file=sys.stderr)
+                return 1
+            time.sleep(min(2.0, 0.1 * failures))
+            continue
+
+        if pos != last:
+            detector.moved(now)
+            last = pos
+        if detector.feed(now, pos[0], pos[1]) and (
+                args.allow_fullscreen or not fullscreen_focused(path)):
+            try:
+                sys.stdout.write("shake %d %d\n" % pos)
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
+
+        moving = detector.last_move is not None and now - detector.last_move < 0.5
+        time.sleep((args.fast_ms if moving else args.idle_ms) / 1000.0)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

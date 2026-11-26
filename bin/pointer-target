@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Print where the pointer is and whether an app window is under it.
+
+    {"x": 1200, "y": 640, "overWindow": true}
+
+Run when a drag off the shelf ends. Many apps take a drop without telling the
+source which action they performed, so Qt reports such a drop as ignored; the
+shelf uses this to tell "dropped on an app" from "let go over nothing".
+Coordinates are Hyprland's global layout pixels.
+"""
+
+import json
+import os
+import socket
+import sys
+
+
+def request(path, command):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        s.connect(path)
+        s.sendall(command)
+        chunks = []
+        size = 0
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > 8 * 1024 * 1024:
+                break
+    return json.loads(b"".join(chunks).decode("utf-8", "replace"))
+
+
+def visible_workspaces(monitors):
+    ids = set()
+    for m in monitors if isinstance(monitors, list) else []:
+        for key in ("activeWorkspace", "specialWorkspace"):
+            ws = m.get(key) if isinstance(m, dict) else None
+            if isinstance(ws, dict) and int(ws.get("id") or 0) != 0:
+                ids.add(int(ws["id"]))
+    return ids
+
+
+def window_at(x, y, clients, monitors):
+    """The class of a shown window containing (x, y), or None."""
+    shown = visible_workspaces(monitors)
+    for c in clients if isinstance(clients, list) else []:
+        if not isinstance(c, dict):
+            continue
+        try:
+            if not c.get("mapped", True) or c.get("hidden", False):
+                continue
+            if int(c["workspace"]["id"]) not in shown:
+                continue
+            (cx, cy), (w, h) = c["at"], c["size"]
+            if cx <= x < cx + w and cy <= y < cy + h:
+                return str(c.get("class") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
+def main():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not runtime or not signature:
+        print("{}")
+        return 1
+    path = os.path.join(runtime, "hypr", signature, ".socket.sock")
+    try:
+        pos = request(path, b"j/cursorpos")
+        x, y = int(pos["x"]), int(pos["y"])
+        over = window_at(x, y, request(path, b"j/clients"), request(path, b"j/monitors"))
+    except (OSError, ValueError, KeyError, TypeError):
+        print("{}")
+        return 1
+    print(json.dumps({"x": x, "y": y, "overWindow": over is not None}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

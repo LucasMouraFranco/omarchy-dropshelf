@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "lucasmourafranco.dropshelf",
+  "name": "Dropshelf",
+  "version": "1.0.0",
+  "author": "Lucas Moura Franco",
+  "description": "A shelf that pops up when you shake the mouse: drop files on it, then drag them back out as one stack",
+  "homepage": "https://github.com/LucasMouraFranco/omarchy-dropshelf",
+  "license": "MIT",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Dropshelf",
+    "description": "Shake the mouse to open a shelf you can drop files on and drag them back out of later.",
+    "category": "Files",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "shakeToOpen": true,
+      "shakeStrength": 4,
+      "ignoreFullscreen": true,
+      "autoHideSeconds": 4,
+      "removeAfterDragOut": true,
+      "showCount": true,
+      "clearOnClose": true
+    },
+    "schema": [
+      {
+        "key": "shakeToOpen",
+        "type": "boolean",
+        "label": "Shake the mouse to open",
+        "defaultValue": true,
+        "description": "Watch the pointer and open the shelf next to it when it is shaken side to side. Off leaves the bar icon as the only way in."
+      },
+      {
+        "key": "shakeStrength",
+        "type": "integer",
+        "label": "Shake sensitivity",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "defaultValue": 4,
+        "description": "1 needs a long, wide, fast shake and almost never goes off by accident; 10 opens on a short flick. A slow back-and-forth never counts at any setting. Click the bar icon to try settings out live."
+      },
+      {
+        "key": "ignoreFullscreen",
+        "type": "boolean",
+        "label": "Ignore shakes over fullscreen windows",
+        "defaultValue": true,
+        "description": "Games and videos, where moving the mouse fast means something else."
+      },
+      {
+        "key": "autoHideSeconds",
+        "type": "integer",
+        "label": "Hide an untouched shelf after",
+        "min": 2,
+        "max": 30,
+        "step": 1,
+        "defaultValue": 4,
+        "description": "Seconds. A shelf opened by a shake that nothing is dropped on goes away again on its own. Once you drop or drag something it stays until you close it."
+      },
+      {
+        "key": "removeAfterDragOut",
+        "type": "boolean",
+        "label": "Remove files after dragging them out",
+        "defaultValue": true,
+        "description": "Take files off the shelf once they have been dropped somewhere, as Dropover does, and close the shelf when it empties. Only the shelf entry goes; the file itself is never touched."
+      },
+      {
+        "key": "clearOnClose",
+        "type": "boolean",
+        "label": "Empty the shelf when you close it",
+        "defaultValue": true,
+        "description": "The × on the shelf takes everything off it. Hiding the shelf from the bar icon, or letting it time out, keeps what is on it."
+      },
+      {
+        "key": "showCount",
+        "type": "boolean",
+        "label": "Show the count in the bar",
+        "defaultValue": true,
+        "description": "Number of files on the shelf, next to the bar icon."
+      }
+    ]
+  }
+}

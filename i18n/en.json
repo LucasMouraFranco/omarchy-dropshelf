@@ -1,0 +1,39 @@
+{
+  "shelf.items": {
+    "one": "%1 item",
+    "other": "%1 items"
+  },
+  "shelf.empty": "Drop files here",
+  "shelf.release": "Release to add",
+  "shelf.close": "Close and empty",
+  "shelf.missing": "Missing",
+  "bar.tooltip": "Dropshelf",
+  "bar.tooltipCount": {
+    "one": "Dropshelf: %1 item",
+    "other": "Dropshelf: %1 items"
+  },
+  "settings.shakeToOpen": "Shake the mouse to open",
+  "settings.sensitivity": "Sensitivity",
+  "settings.harder": "Long, firm shake",
+  "settings.easier": "Short flick",
+  "settings.tryIt": "Shake the mouse to try this setting. The shelf stays closed while this menu is open.",
+  "settings.caught": {
+    "one": "Caught %1 shake",
+    "other": "Caught %1 shakes"
+  },
+  "settings.ignoreFullscreen": "Ignore shakes over fullscreen windows",
+  "shelf.selectedOf": "%1 of %2 selected",
+  "settings.title": "Dropshelf",
+  "settings.autoHide": "Hide an untouched shelf after",
+  "settings.seconds": "%1 s",
+  "settings.removeAfterDragOut": "Remove files after dragging them out",
+  "settings.clearOnClose": "Empty the shelf when you close it",
+  "settings.showCount": "Show the count in the bar",
+  "settings.openShelf": "Open the shelf",
+  "settings.openShelfCount": {
+    "one": "Open the shelf (%1 item)",
+    "other": "Open the shelf (%1 items)"
+  },
+  "settings.rightClickHint": "Right-click the bar icon to open the shelf directly",
+  "shelf.pasteHint": "or click here and press Ctrl+V"
+}
