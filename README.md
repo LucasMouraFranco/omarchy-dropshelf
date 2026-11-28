@@ -15,8 +15,9 @@ Needs Hyprland and `python3`, both of which Omarchy already has.
 
 ## Using it
 
-- **Shake the mouse** quickly side to side (or up and down) to open the shelf
-  beside the pointer. This works mid-drag: grab a file, shake, drop it on the shelf.
+- **Shake the mouse** quickly back and forth (horizontally, vertically, or
+  diagonally) to open the shelf beside the pointer. This works mid-drag: grab a
+  file, shake, drop it on the shelf.
 - **Drop** files, folders, web links or selected text on it. Links and text
   are saved as small `.txt` clips so they can be dragged out as files later.
 - **Drop pictures from apps and browsers.** A picture dragged out of Slack,
@@ -89,10 +90,11 @@ The same menu also sets how long an untouched shelf stays open, whether files
 leave the shelf once dragged out, whether closing empties it, and whether the
 bar shows the count. It also has a button to open the shelf.
 
-At every setting, a shake has to be fast: each back-and-forth leg must be
-covered in a fraction of a second, and a pause starts the count over. Slow
-back-and-forth movement, like scrubbing a timeline or pointing at things,
-never counts.
+At every setting, a shake has to be fast and linear: each back-and-forth leg
+must stay along one line and be covered in a fraction of a second, and a pause
+starts the count over. Circular or looping movements, as well as slow
+back-and-forth movement like scrubbing a timeline or pointing at things, never
+count.
 
 ## Settings
 

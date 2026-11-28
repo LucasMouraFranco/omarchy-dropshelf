@@ -36,7 +36,7 @@
         "type": "boolean",
         "label": "Shake the mouse to open",
         "defaultValue": true,
-        "description": "Watch the pointer and open the shelf next to it when it is shaken side to side. Off leaves the bar icon as the only way in."
+        "description": "Watch the pointer and open the shelf next to it when it is shaken back and forth. Off leaves the bar icon as the only way in."
       },
       {
         "key": "shakeStrength",
@@ -46,7 +46,7 @@
         "max": 10,
         "step": 1,
         "defaultValue": 4,
-        "description": "1 needs a long, wide, fast shake and almost never goes off by accident; 10 opens on a short flick. A slow back-and-forth never counts at any setting. Click the bar icon to try settings out live."
+        "description": "1 needs a long, wide, fast shake and almost never goes off by accident; 10 opens on a short flick. Slow back-and-forth and circular movements never count at any setting. Click the bar icon to try settings out live."
       },
       {
         "key": "ignoreFullscreen",

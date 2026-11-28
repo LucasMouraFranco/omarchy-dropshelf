@@ -5,9 +5,11 @@ Wayland gives no client the global pointer, so this asks Hyprland for it over
 its request socket. A request is a few microseconds; the loop polls fast only
 while the pointer is moving and slows right down when it is still.
 
-A shake is a run of quick direction reversals on one axis: each leg at least
-`distance` logical pixels long and covered fast. --strength 1..10 sets how
-much of that it takes. Shakes over a fullscreen window are ignored.
+A shake is a run of quick linear back-and-forth reversals along any axis
+(horizontal, vertical, or diagonal): each leg at least `distance` logical
+pixels long and covered fast, with motion staying tightly along one line so
+circular, oval, or curved cursor movements never count. --strength 1..10 sets
+how much of that it takes. Shakes over a fullscreen window are ignored.
 
 Output is one line per shake on stdout: `shake <x> <y>` in Hyprland's global
 layout coordinates. Diagnostics go to stderr. Exits when stdout closes or its
@@ -16,11 +18,20 @@ parent (the shell) goes away.
 
 import argparse
 import json
+import math
 import os
 import socket
 import sys
 import time
 from collections import deque
+
+# Six axes spaced 30 degrees apart so any straight-line shake (horizontal,
+# vertical, or diagonal at any angle) retains at least cos(15 deg) = 96.6% of
+# its true 2D stroke length on the nearest tracker.
+AXES = tuple(
+    (math.cos(i * math.pi / 6.0), math.sin(i * math.pi / 6.0))
+    for i in range(6)
+)
 
 
 class AxisTracker:
@@ -35,17 +46,30 @@ class AxisTracker:
         self.peak = value    # furthest point reached on the current leg
         self.peak_t = t
         self.leg_t = t       # when the current leg started
+        self.min_val = value
+        self.min_t = t
+        self.max_val = value
+        self.max_t = t
         self.direction = 0
 
     def feed(self, t, value):
-        """Returns the duration of the leg this sample closed, else None."""
+        """Returns (duration, peak_t) of the leg this sample closed, else None."""
         if self.anchor is None:
             self.reset(value, t)
             return None
         if self.direction == 0:
-            if abs(value - self.anchor) >= self.distance:
-                self.direction = 1 if value > self.anchor else -1
+            if value <= self.min_val:
+                self.min_val, self.min_t = value, t
+            if value >= self.max_val:
+                self.max_val, self.max_t = value, t
+            if value - self.min_val >= self.distance:
+                self.anchor, self.leg_t = self.min_val, self.min_t
                 self.peak, self.peak_t = value, t
+                self.direction = 1
+            elif self.max_val - value >= self.distance:
+                self.anchor, self.leg_t = self.max_val, self.max_t
+                self.peak, self.peak_t = value, t
+                self.direction = -1
             return None
         if (value - self.peak) * self.direction > 0:
             self.peak, self.peak_t = value, t
@@ -56,26 +80,83 @@ class AxisTracker:
         leg = abs(self.peak - self.anchor)
         if leg >= self.distance and retreat >= self.distance * 0.5:
             duration = self.peak_t - self.leg_t
+            peak_t = self.peak_t
             self.anchor, self.leg_t = self.peak, self.peak_t
             self.peak, self.peak_t = value, t
             self.direction = -self.direction
-            return duration
+            return duration, peak_t
         return None
 
 
-class ShakeDetector:
-    """A shake: `reversals` legs in a row on one axis, each at least
-    `distance` px long and covered within `max_leg_ms`. A slow leg, or a
-    pause, starts the count over, which is what keeps ordinary back-and-forth
-    pointing (scrubbing, selecting text) from counting."""
+def _is_linear_shake(samples, start_t, axis_vec, max_perp_ratio=0.30, min_balance=0.40):
+    """Verify the 2D path from `start_t` onward is a linear back-and-forth
+    shake rather than a circle, oval, figure-8, loop, or one-way stutter."""
+    sxx = syy = sxy = 0.0
+    steps = []
+    prev = None
+    for ts, x, y in samples:
+        if ts < start_t:
+            continue
+        if prev is not None:
+            dx = x - prev[0]
+            dy = y - prev[1]
+            if dx or dy:
+                steps.append((dx, dy))
+                sxx += dx * dx
+                syy += dy * dy
+                sxy += dx * dy
+        prev = (x, y)
 
-    def __init__(self, reversals=5, distance=70, max_leg_ms=250, cooldown_ms=1200):
+    if len(steps) < 2 or (sxx + syy) == 0.0:
+        return False
+
+    # Principal motion axis: eigenvector for the larger eigenvalue of the
+    # uncentered step-vector second-moment matrix.
+    theta = 0.5 * math.atan2(2.0 * sxy, sxx - syy)
+    ux, uy = math.cos(theta), math.sin(theta)
+    vx, vy = -uy, ux
+
+    # The tracker that fired must be aligned with the dominant motion axis.
+    if abs(ux * axis_vec[0] + uy * axis_vec[1]) < 0.85:
+        return False
+
+    pos = neg = perp = 0.0
+    for dx, dy in steps:
+        p = dx * ux + dy * uy
+        q = dx * vx + dy * vy
+        if p > 0.0:
+            pos += p
+        else:
+            neg -= p
+        perp += abs(q)
+
+    parallel = pos + neg
+    if parallel <= 0.0:
+        return False
+    if perp / parallel > max_perp_ratio:
+        return False
+    if min(pos, neg) / max(pos, neg) < min_balance:
+        return False
+    return True
+
+
+class ShakeDetector:
+    """A shake: `reversals` legs in a row along one straight axis (at any
+    angle), each at least `distance` px long and covered within `max_leg_ms`.
+    A slow leg, a pause, or non-linear motion (circles, ovals, loops) will not
+    count."""
+
+    def __init__(self, reversals=5, distance=87, max_leg_ms=200,
+                 cooldown_ms=1200, max_perp_ratio=0.30, min_balance=0.40):
         self.reversals = reversals
         self.max_leg = max_leg_ms / 1000.0
         self.window = reversals * self.max_leg + 0.1
         self.cooldown = cooldown_ms / 1000.0
-        self.axes = (AxisTracker(distance), AxisTracker(distance))
-        self.events = (deque(), deque())
+        self.max_perp_ratio = max_perp_ratio
+        self.min_balance = min_balance
+        self.axes = tuple(AxisTracker(distance) for _ in AXES)
+        self.events = tuple(deque(maxlen=reversals) for _ in AXES)
+        self.samples = deque()
         self.last_fire = -1e9
         self.last_move = None
 
@@ -83,22 +164,34 @@ class ShakeDetector:
         for axis, events in zip(self.axes, self.events):
             axis.reset(None, t)
             events.clear()
+        self.samples.clear()
 
     def feed(self, t, x, y):
         """Feed one sample (seconds, px, px). Returns True on a shake."""
         if self.last_move is not None and t - self.last_move > self.max_leg:
             self._reset(t)
+        self.samples.append((t, x, y))
+        cutoff = t - (self.window + self.max_leg)
+        while self.samples and self.samples[0][0] < cutoff:
+            self.samples.popleft()
+
         fired = False
-        for axis, events, value in zip(self.axes, self.events, (x, y)):
-            duration = axis.feed(t, value)
-            if duration is not None:
+        for axis_vec, axis, events in zip(AXES, self.axes, self.events):
+            value = x * axis_vec[0] + y * axis_vec[1]
+            result = axis.feed(t, value)
+            if result is not None:
+                duration, peak_t = result
                 if duration > self.max_leg:
                     events.clear()
                 else:
-                    events.append(t)
+                    events.append(peak_t)
             while events and t - events[0] > self.window:
                 events.popleft()
-            if len(events) >= self.reversals and t - self.last_fire >= self.cooldown:
+            if (len(events) >= self.reversals
+                    and t - self.last_fire >= self.cooldown
+                    and _is_linear_shake(
+                        self.samples, events[0], axis_vec,
+                        self.max_perp_ratio, self.min_balance)):
                 fired = True
         if fired:
             self.last_fire = t
@@ -123,8 +216,8 @@ def strength_preset(strength):
         reversals = 3
     return dict(
         reversals=reversals,
-        distance=round(90 - 60 * t),
-        max_leg_ms=round(200 + 150 * t),
+        distance=round(110 - 70 * t),
+        max_leg_ms=round(160 + 120 * t),
     )
 
 
