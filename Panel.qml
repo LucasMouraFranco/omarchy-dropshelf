@@ -33,6 +33,7 @@ Panel {
     return legacy || 4
   }
   readonly property bool ignoreFullscreen: setting("ignoreFullscreen", true)
+  readonly property bool onlyWhileDragging: setting("onlyWhileDragging", false)
   readonly property int autoHideSeconds: setting("autoHideSeconds", 4)
   readonly property bool removeAfterDragOut: setting("removeAfterDragOut", true)
   readonly property bool clearOnClose: setting("clearOnClose", true)
@@ -60,6 +61,7 @@ Panel {
     store.shakeToOpen = shakeToOpen
     store.shakeStrength = shakeStrength
     store.ignoreFullscreen = ignoreFullscreen
+    store.onlyWhileDragging = onlyWhileDragging
     store.autoHideSeconds = autoHideSeconds
     store.removeAfterDragOut = removeAfterDragOut
     store.clearOnClose = clearOnClose
@@ -69,6 +71,7 @@ Panel {
   onShakeToOpenChanged: pushSettings()
   onShakeStrengthChanged: pushSettings()
   onIgnoreFullscreenChanged: pushSettings()
+  onOnlyWhileDraggingChanged: pushSettings()
   onAutoHideSecondsChanged: pushSettings()
   onRemoveAfterDragOutChanged: pushSettings()
   onClearOnCloseChanged: pushSettings()
@@ -299,6 +302,12 @@ Panel {
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
           }
+        }
+
+        ToggleRow {
+          text: strings.t("settings.onlyWhileDragging")
+          checked: root.onlyWhileDragging
+          onToggled: root.persistSettings({ onlyWhileDragging: !root.onlyWhileDragging })
         }
 
         ToggleRow {

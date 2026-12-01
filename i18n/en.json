@@ -21,6 +21,7 @@
     "one": "Caught %1 shake",
     "other": "Caught %1 shakes"
   },
+  "settings.onlyWhileDragging": "Only while dragging a file",
   "settings.ignoreFullscreen": "Ignore shakes over fullscreen windows",
   "shelf.selectedOf": "%1 of %2 selected",
   "settings.title": "Dropshelf",

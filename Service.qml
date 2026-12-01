@@ -30,6 +30,9 @@ Item {
   // 1 (takes a long, wide, fast shake) .. 10 (a short flick will do).
   property int shakeStrength: 4
   property bool ignoreFullscreen: true
+  // Only a shake made while holding something on the pointer (the left
+  // button down, as in the middle of a drag) opens the shelf.
+  property bool onlyWhileDragging: false
   property int autoHideSeconds: 4
   property bool removeAfterDragOut: true
   // The × empties the shelf as well as closing it. Hiding it any other way
@@ -492,12 +495,15 @@ Item {
     running: false
     stdout: SplitParser {
       onRead: function(line) {
-        var m = /^shake (-?\d+) (-?\d+)$/.exec(String(line).trim())
+        var m = /^shake (-?\d+) (-?\d+)(?: (\w+))?$/.exec(String(line).trim())
         if (!m) return
         root.lastShakeAt = Date.now()
+        // While the strength is being tried out, a shake is only reported,
+        // with or without a drag, so it can be tried with an empty pointer.
+        if (root.tuning) { root.shakeDetected(); return }
+        if (!root.shakeOpens(m[3] || "unknown")) return
         root.shakeDetected()
-        // While the strength is being tried out, a shake is only reported.
-        if (!root.tuning) root.showAtCursor(Number(m[1]), Number(m[2]))
+        root.showAtCursor(Number(m[1]), Number(m[2]))
       }
     }
     stderr: SplitParser {
@@ -505,6 +511,20 @@ Item {
     }
     onExited: if (root.shakeToOpen) restartWatch.restart()
   }
+
+  // drag: "drag", "nodrag" or "unknown", from shake-watch.
+  function shakeOpens(drag) {
+    if (!onlyWhileDragging) return true
+    // A drag off the shelf itself is a drag too, but not one to open it for.
+    if (outgoingDrags > 0) return false
+    if (drag === "unknown" && !warnedNoDrag) {
+      // Rather open on every shake than never: Hyprland stopped saying.
+      warnedNoDrag = true
+      console.warn("lucasmourafranco.dropshelf: can't tell whether a drag is under way; opening on any shake")
+    }
+    return drag !== "nodrag"
+  }
+  property bool warnedNoDrag: false
 
   readonly property int clampedStrength: Math.max(1, Math.min(10, Math.round(Number(shakeStrength) || 4)))
   // Set by the bar's shake settings while they are open.
@@ -605,7 +625,8 @@ Item {
         outgoingDrags: root.outgoingDrags,
         watching: watchProc.running,
         shakeStrength: root.clampedStrength,
-        ignoreFullscreen: root.ignoreFullscreen
+        ignoreFullscreen: root.ignoreFullscreen,
+        onlyWhileDragging: root.onlyWhileDragging
       })
     }
   }

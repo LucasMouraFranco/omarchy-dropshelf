@@ -274,4 +274,21 @@ def casual_moderate_back_and_forth_does_not_fire_at_default():
     assert run(shake(10, width=75, n=14), strength=4) == []
 
 
+@test
+def a_drag_shows_as_dnd_on_any_monitor():
+    idle = {"name": "eDP-1", "solitaryBlockedBy": ["WINDOWED", "CANDIDATE"]}
+    dragging = {"name": "DP-1", "solitaryBlockedBy": ["WINDOWED", "DND"]}
+    assert sw.drag_state([idle]) == "nodrag"
+    assert sw.drag_state([idle, dragging]) == "drag"
+    assert sw.drag_state([{"name": "eDP-1", "solitaryBlockedBy": []}]) == "nodrag"
+
+
+@test
+def no_answer_from_hyprland_is_unknown():
+    assert sw.drag_state([{"name": "eDP-1"}]) == "unknown"
+    assert sw.drag_state([]) == "unknown"
+    assert sw.drag_state({"error": "nope"}) == "unknown"
+    assert sw.drag_state([{"name": "eDP-1", "solitaryBlockedBy": "DND"}]) == "unknown"
+
+
 print("shake: %d passed" % passed)

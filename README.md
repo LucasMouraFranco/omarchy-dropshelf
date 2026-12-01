@@ -84,6 +84,9 @@ settings menu has:
 - **Try it**: while the menu is open, shakes are counted there instead of
   opening the shelf, so you can find the lowest setting that still catches
   your shake.
+- **Only while dragging a file**: a shake opens the shelf only while you are
+  dragging something (a file, a picture, a link). Shaking an empty pointer does
+  nothing. Off by default.
 - **Ignore shakes over fullscreen windows**, for games and videos. On by default.
 
 The same menu also sets how long an untouched shelf stays open, whether files
@@ -105,6 +108,7 @@ All of these can be changed from the bar icon's menu, or under the
 | --- | --- | --- |
 | `shakeToOpen` | `true` | Watch for a mouse shake. |
 | `shakeStrength` | `4` | 1 (hard to set off) to 10 (easy). |
+| `onlyWhileDragging` | `false` | Only a shake mid-drag opens the shelf. |
 | `ignoreFullscreen` | `true` | No shakes over fullscreen windows. |
 | `autoHideSeconds` | `4` | How long an untouched shelf stays open. |
 | `removeAfterDragOut` | `true` | Items leave the shelf once dropped elsewhere. |
@@ -142,8 +146,11 @@ To paste onto the shelf from anywhere, bind the `paste` command to a key in
   new files inside `clips/`.
 - `bin/shake-watch` asks Hyprland for the pointer position over its socket:
   about 60 times a second while the mouse moves and 10 times a second when it
-  is still. On Wayland no app can see the global pointer or tell whether a drag
-  is under way, so a shake opens the shelf whether or not you are dragging something.
+  is still. On Wayland no app can see the global pointer or another app's drag,
+  so when a shake fires it asks Hyprland's monitor list, which marks a drag in
+  progress as `DND` (in `solitaryBlockedBy`). *Only while dragging a file* uses
+  that. If Hyprland stops reporting it, the setting falls back to opening on
+  any shake and logs a warning.
 - `bin/pointer-target` runs when a drag off the shelf ends. Many apps accept
   a drop without telling the source what they did with it, so Qt reports the
   drop as ignored. The shelf then checks where the pointer ended up: over an

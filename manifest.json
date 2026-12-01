@@ -24,6 +24,7 @@
     "defaults": {
       "shakeToOpen": true,
       "shakeStrength": 4,
+      "onlyWhileDragging": false,
       "ignoreFullscreen": true,
       "autoHideSeconds": 4,
       "removeAfterDragOut": true,
@@ -47,6 +48,13 @@
         "step": 1,
         "defaultValue": 4,
         "description": "1 needs a long, wide, fast shake and almost never goes off by accident; 10 opens on a short flick. Slow back-and-forth and circular movements never count at any setting. Click the bar icon to try settings out live."
+      },
+      {
+        "key": "onlyWhileDragging",
+        "type": "boolean",
+        "label": "Only while dragging a file",
+        "defaultValue": false,
+        "description": "A shake opens the shelf only while you hold the left mouse button, as when dragging a file. Shaking an empty pointer does nothing."
       },
       {
         "key": "ignoreFullscreen",

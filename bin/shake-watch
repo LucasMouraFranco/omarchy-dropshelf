@@ -11,8 +11,9 @@ pixels long and covered fast, with motion staying tightly along one line so
 circular, oval, or curved cursor movements never count. --strength 1..10 sets
 how much of that it takes. Shakes over a fullscreen window are ignored.
 
-Output is one line per shake on stdout: `shake <x> <y>` in Hyprland's global
-layout coordinates. Diagnostics go to stderr. Exits when stdout closes or its
+Output is one line per shake on stdout: `shake <x> <y> <drag>` in Hyprland's
+global layout coordinates, where <drag> says whether a drag-and-drop was under
+way at that moment: `drag`, `nodrag`, or `unknown` when Hyprland won't say. Diagnostics go to stderr. Exits when stdout closes or its
 parent (the shell) goes away.
 """
 
@@ -243,7 +244,7 @@ def request(path, command):
             if not chunk:
                 break
             chunks.append(chunk)
-            if sum(len(c) for c in chunks) > 65536:
+            if sum(len(c) for c in chunks) > 262144:
                 break
     return json.loads(b"".join(chunks).decode("utf-8", "replace"))
 
@@ -261,6 +262,33 @@ def fullscreen_focused(path):
         return bool(data) and int(data.get("fullscreen") or 0) >= 2
     except (OSError, ValueError, TypeError, AttributeError):
         return False
+
+
+def drag_state(monitors):
+    """'drag' while a Wayland drag-and-drop is under way, else 'nodrag'.
+
+    No client can see another's drag, but Hyprland lists an active one as
+    "DND" among the reasons each monitor can't scan out directly
+    (`solitaryBlockedBy` in `hyprctl -j monitors`). 'unknown' when that field
+    is missing, as on a Hyprland too old or too new to have it."""
+    if not isinstance(monitors, list) or not monitors:
+        return "unknown"
+    seen = False
+    for monitor in monitors:
+        reasons = monitor.get("solitaryBlockedBy") if isinstance(monitor, dict) else None
+        if not isinstance(reasons, list):
+            continue
+        seen = True
+        if "DND" in reasons:
+            return "drag"
+    return "nodrag" if seen else "unknown"
+
+
+def query_drag(path):
+    try:
+        return drag_state(request(path, b"j/monitors"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "unknown"
 
 
 def main(argv=None):
@@ -306,7 +334,7 @@ def main(argv=None):
         if detector.feed(now, pos[0], pos[1]) and (
                 args.allow_fullscreen or not fullscreen_focused(path)):
             try:
-                sys.stdout.write("shake %d %d\n" % pos)
+                sys.stdout.write("shake %d %d %s\n" % (pos[0], pos[1], query_drag(path)))
                 sys.stdout.flush()
             except BrokenPipeError:
                 return 0
