@@ -37,6 +37,8 @@ Panel {
   readonly property int autoHideSeconds: setting("autoHideSeconds", 4)
   readonly property bool removeAfterDragOut: setting("removeAfterDragOut", true)
   readonly property bool clearOnClose: setting("clearOnClose", true)
+  readonly property bool keepOriginals: setting("keepOriginals", false)
+  readonly property bool saveNextToOriginals: setting("saveNextToOriginals", false)
   readonly property bool showCount: setting("showCount", true)
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -65,6 +67,8 @@ Panel {
     store.autoHideSeconds = autoHideSeconds
     store.removeAfterDragOut = removeAfterDragOut
     store.clearOnClose = clearOnClose
+    store.keepOriginals = keepOriginals
+    store.saveNextToOriginals = saveNextToOriginals
   }
 
   onBarChanged: bindStore()
@@ -75,6 +79,8 @@ Panel {
   onAutoHideSecondsChanged: pushSettings()
   onRemoveAfterDragOutChanged: pushSettings()
   onClearOnCloseChanged: pushSettings()
+  onKeepOriginalsChanged: pushSettings()
+  onSaveNextToOriginalsChanged: pushSettings()
 
   Timer {
     interval: 200
@@ -355,6 +361,18 @@ Panel {
         text: strings.t("settings.clearOnClose")
         checked: root.clearOnClose
         onToggled: root.persistSettings({ clearOnClose: !root.clearOnClose })
+      }
+
+      ToggleRow {
+        text: strings.t("settings.keepOriginals")
+        checked: root.keepOriginals
+        onToggled: root.persistSettings({ keepOriginals: !root.keepOriginals })
+      }
+
+      ToggleRow {
+        text: strings.t("settings.saveNextToOriginals")
+        checked: root.saveNextToOriginals
+        onToggled: root.persistSettings({ saveNextToOriginals: !root.saveNextToOriginals })
       }
 
       ToggleRow {

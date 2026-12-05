@@ -36,7 +36,6 @@
     "other": "Open the shelf (%1 items)"
   },
   "settings.rightClickHint": "Right-click the bar icon to open the shelf directly",
-  "shelf.pasteHint": "or click here and press Ctrl+V",
   "preview.close": "Close preview (Space)",
   "preview.open": "Open with the default app (Enter)",
   "preview.previous": "Previous (←)",
@@ -59,5 +58,53 @@
   "preview.pages": {
     "one": "%1 page",
     "other": "%1 pages"
-  }
+  },
+  "convert.button": "Convert",
+  "convert.selected": {
+    "one": "Convert %1 selected",
+    "other": "Convert %1 selected"
+  },
+  "convert.titleOne": "Convert %1",
+  "convert.titleMany": {
+    "one": "Convert %1 file",
+    "other": "Convert %1 files"
+  },
+  "convert.back": "Back (Esc)",
+  "convert.previous": "Previous page (←)",
+  "convert.next": "Next page (→)",
+  "convert.page": "%1 / %2",
+  "convert.quickNote": "Not shelved. Only the result will be.",
+  "convert.addInstead": "Add to shelf instead",
+  "convert.nothing": "Nothing here can be converted",
+  "convert.needsShort": "Needs %1",
+  "convert.needsTip": "%1 needs %2. Install it and this turns on.",
+  "convert.working": "Converting…",
+  "convert.cancel": "Cancel",
+  "convert.done": {
+    "one": "Converted %1 file",
+    "other": "Converted %1 files"
+  },
+  "convert.failed": "Could not convert: %1",
+  "convert.needs": "This needs %1. Install it and try again.",
+  "convert.rename": "Rename files with * or ? in their name first.",
+  "convert.notReady": "The converter is not ready yet.",
+  "setup.offer": "Converting uses Filee's converter, a one-time %1 MB download.",
+  "setup.button": "Set up",
+  "setup.retry": "Try again",
+  "setup.starting": "Starting…",
+  "setup.downloading": "Downloading…",
+  "setup.checking": "Checking the download…",
+  "setup.unpacking": "Unpacking…",
+  "setup.progress": "Downloading… %1 of %2 MB",
+  "setup.failed": "Set-up failed: %1",
+  "setup.error.lock": "this version's converter details are unreadable.",
+  "setup.error.processor": "there is no converter for this processor.",
+  "setup.error.size": "the download was the wrong size.",
+  "setup.error.checksum": "the download did not match its checksum.",
+  "setup.error.contents": "the download had unexpected contents.",
+  "setup.error.download": "could not download it. Check the connection.",
+  "setup.error.step": "a step went wrong.",
+  "setup.error.catalog": "the converter is incomplete.",
+  "settings.keepOriginals": "Keep the originals after converting",
+  "settings.saveNextToOriginals": "Save converted files next to the originals"
 }

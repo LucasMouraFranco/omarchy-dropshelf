@@ -380,6 +380,24 @@ function previewKind(path, peek) {
 }
 
 // 1536 -> { value: 1.5, unit: "KB" }. Decimal places only below 10.
+// What the files on the shelf (or a selection) add up to, from the stat
+// meta: { bytes, known }. Folders and missing files don't count (a folder's
+// own size says nothing about what is in it); `known` is false when no file
+// has been measured yet.
+function totalSize(paths, meta) {
+  var bytes = 0
+  var known = false
+  for (var i = 0; i < paths.length; i++) {
+    var m = meta ? meta[paths[i]] : null
+    if (!m || m.exists === false || m.dir === true) continue
+    var size = Number(m.size)
+    if (!isFinite(size) || size < 0) continue
+    bytes += size
+    known = true
+  }
+  return { bytes: bytes, known: known }
+}
+
 var SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"]
 function sizeParts(bytes) {
   var n = Math.max(0, Number(bytes) || 0)

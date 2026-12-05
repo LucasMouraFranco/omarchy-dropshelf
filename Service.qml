@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 
 import "ShelfModel.js" as ShelfModel
+import "Convert.js" as Convert
 import "Store.js" as Store
 
 // The shelf, mounted once for the shell.
@@ -38,6 +39,12 @@ Item {
   // The × empties the shelf as well as closing it. Hiding it any other way
   // (the bar icon, Escape, timing out) keeps what is on it.
   property bool clearOnClose: true
+  // After converting, the originals stay on the shelf beside the results.
+  // Off: only the converted files stay (the originals' files are untouched).
+  property bool keepOriginals: false
+  // Converted files are saved next to the originals. Off: they are saved in
+  // clips/, so they live only on the shelf until dragged somewhere.
+  property bool saveNextToOriginals: false
 
   // ---------------------------------------------------------------- state
   property var items: []
@@ -65,6 +72,20 @@ Item {
   property bool dragHovering: false
   // A file is open in the Space preview (kept current by ShelfWindow).
   property bool previewing: false
+
+  // The Convert view: the files it converts (empty when it is closed).
+  // `convertQuick` is set when they were dropped on the Convert target
+  // instead of the shelf: they are not shelved, only what they become.
+  property var convertPaths: []
+  property bool convertQuick: false
+  // A key of i18n/en.json (with convertErrorArg filled in), shown in the
+  // Convert view after a run that did not go through.
+  property string convertError: ""
+  property string convertErrorArg: ""
+  // How many files the last run made, shown under the shelf for a moment.
+  property int convertedCount: 0
+  readonly property bool convertOpen: convertPaths.length > 0
+  readonly property var converter: converterItem
 
   readonly property int count: items.length
 
@@ -120,11 +141,15 @@ Item {
     if (outgoingDrags > 0) return
     shelfShown = false
     pinned = false
+    // A run in progress keeps going; its results land on the shelf.
+    if (!converterItem.busy) closeConvert()
   }
 
   // The × on the shelf.
   function close() {
     if (outgoingDrags > 0) return
+    converterItem.cancel()
+    closeConvert()
     hide()
     // After the fade, so the card does not collapse while it leaves.
     if (clearOnClose) clearAfterClose.restart()
@@ -159,7 +184,7 @@ Item {
   }
 
   readonly property bool canAutoHide: shelfShown && outgoingDrags === 0 && !hovered && !dragHovering && !previewing
-    && (!pinned || items.length === 0)
+    && !convertOpen && !converterItem.busy && (!pinned || items.length === 0)
 
   // Driven only from here: a `running` binding would be broken by the first
   // restart(), and hovering would then stop holding the shelf open.
@@ -178,6 +203,80 @@ Item {
 
   ShelfWindow {
     service: root
+  }
+
+  // ------------------------------------------------------------ converting
+
+  Converter {
+    id: converterItem
+    onFinished: function(result, message) { root.conversionFinished(result, message) }
+  }
+
+  // Opens the Convert view for these files. `quick`: they were dropped on
+  // the Convert target and are not on the shelf.
+  function openConvert(paths, quick) {
+    var list = (paths || []).filter(ShelfModel.isSafePath)
+    if (list.length === 0 || converterItem.busy) return
+    convertPaths = list
+    convertQuick = !!quick
+    convertError = ""
+    convertErrorArg = ""
+    convertedCount = 0
+    converterItem.refreshTools()
+    noteInteraction()
+  }
+
+  function closeConvert() {
+    if (converterItem.busy) return
+    convertPaths = []
+    convertQuick = false
+    convertError = ""
+    convertErrorArg = ""
+  }
+
+  // "Add to shelf instead", in the Convert view of dropped files.
+  function shelveConvertPaths() {
+    addPaths(convertPaths)
+    closeConvert()
+  }
+
+  function runConversion(presetId) {
+    convertError = ""
+    convertErrorArg = ""
+    var why = converterItem.convert(convertPaths, presetId, saveNextToOriginals ? "" : clipsDir)
+    if (why !== "") convertError = why
+    noteInteraction()
+  }
+
+  function conversionFinished(result, message) {
+    if (!result.ok) {
+      convertError = "convert.failed"
+      convertErrorArg = message
+      return
+    }
+    // What was made goes on the shelf, even when some files failed, in place
+    // of the originals that converted unless they are to be kept.
+    if (!keepOriginals && !convertQuick) {
+      var replaced = result.sources.filter(function(p) { return result.outputs.indexOf(p) < 0 })
+      for (var i = 0; i < replaced.length; i++) remove(replaced[i])
+    }
+    if (result.outputs.length > 0) addPaths(result.outputs)
+    if (result.failed > 0 || result.done === 0) {
+      convertError = result.needs.length > 0 ? "convert.needs" : "convert.failed"
+      convertErrorArg = result.needs.length > 0 ? Convert.toolNames(result.needs) : result.error
+      return
+    }
+    convertPaths = []
+    convertQuick = false
+    convertedCount = result.outputs.length
+    convertedShown.restart()
+    noteInteraction()
+  }
+
+  Timer {
+    id: convertedShown
+    interval: 3500
+    onTriggered: root.convertedCount = 0
   }
 
   // ---------------------------------------------------------- the contents
@@ -601,6 +700,16 @@ Item {
     // Top-left corner of the shelf, in pixels on the screen it is on.
     function move(x: int, y: int): string { root.moveTo(x, y); return "moved" }
     function clear(): string { root.clear(); return "cleared" }
+    // Open the Convert view for everything on the shelf.
+    function convert(): string {
+      if (root.items.length === 0) return "error: the shelf is empty"
+      if (!root.shelfShown) {
+        root.showAtCursor(root.anchorFallbackX(), root.anchorFallbackY())
+        root.pinned = true
+      }
+      root.openConvert(root.items.map(function(item) { return item.path }), false)
+      return "converter " + converterItem.engineState
+    }
     // Put the clipboard on the shelf and show it. Bind it to a key in
     // ~/.config/hypr/bindings.lua to paste without clicking the shelf first.
     function paste(): string {
@@ -622,11 +731,16 @@ Item {
         hovered: root.hovered,
         dragHovering: root.dragHovering,
         previewing: root.previewing,
+        convertOpen: root.convertOpen,
+        converter: converterItem.engineState,
+        converting: converterItem.busy,
         outgoingDrags: root.outgoingDrags,
         watching: watchProc.running,
         shakeStrength: root.clampedStrength,
         ignoreFullscreen: root.ignoreFullscreen,
-        onlyWhileDragging: root.onlyWhileDragging
+        onlyWhileDragging: root.onlyWhileDragging,
+        keepOriginals: root.keepOriginals,
+        saveNextToOriginals: root.saveNextToOriginals
       })
     }
   }

@@ -24,6 +24,10 @@ PanelWindow {
   readonly property bool shown: !!service && service.shelfShown
   readonly property int count: service ? service.count : 0
   readonly property bool expandedView: !!service && service.expanded && count > 1
+  // The Convert view replaces the stack or grid while it is open.
+  readonly property bool convertOpen: !!service && service.convertOpen
+  // False only on a machine the converter is not built for.
+  readonly property bool canConvert: !!service && service.converter.available
 
   readonly property color foreground: Commons.Color.popups.text
   readonly property color dim: Util.alpha(foreground, 0.6)
@@ -36,7 +40,7 @@ PanelWindow {
   readonly property int maxRows: 3
   readonly property int stackSize: Style.space(96)
   readonly property int compactWidth: Style.space(150)
-  readonly property int contentWidth: expandedView ? columns * tileSize : compactWidth
+  readonly property int contentWidth: expandedView || convertOpen ? columns * tileSize : compactWidth
   readonly property int edgeMargin: Style.gapsOut * 2
   readonly property int cursorGap: Style.space(28)
 
@@ -55,6 +59,18 @@ PanelWindow {
   readonly property var allPaths: service ? service.items.map(function(item) { return item.path }) : []
   readonly property var selectedPaths: ShelfModel.selectedIn(allPaths, selected)
   readonly property int selectedCount: selectedPaths.length
+
+  // ------------------------------------------------------------ sizes
+  // "72 KB", in the language's number format (Preview's strings).
+  function sizeText(bytes) {
+    if (!strings) return ""
+    var p = ShelfModel.sizeParts(bytes)
+    return strings.t("preview.size." + p.unit).arg(Commons.I18n.formatNumber(p.value, p.decimals))
+  }
+
+  // Under the stack: the whole shelf, or the selection in the grid.
+  readonly property var shelfSize: ShelfModel.totalSize(expandedView && selectedCount > 0 ? selectedPaths : allPaths,
+    service ? service.meta : null)
 
   function clearSelection() {
     selected = ({})
@@ -148,6 +164,16 @@ PanelWindow {
     when: !!win.service
   }
 
+  // Something is being dragged over the shelf or its Convert target.
+  readonly property bool dragIn: drop.containsDrag || quickDrop.containsDrag
+
+  Binding {
+    target: win.service
+    property: "dragHovering"
+    value: win.dragIn
+    when: !!win.service
+  }
+
   function arrowName(key) {
     return key === Qt.Key_Left ? "left" : key === Qt.Key_Right ? "right"
       : key === Qt.Key_Up ? "up" : key === Qt.Key_Down ? "down" : ""
@@ -162,6 +188,18 @@ PanelWindow {
     if (!service) return
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
     var arrow = arrowName(event.key)
+    // The Convert view: ← → page, Escape goes back (or stops a run).
+    if (convertOpen) {
+      if (event.key === Qt.Key_Escape) {
+        if (service.converter.busy) service.converter.cancel()
+        else service.closeConvert()
+      } else if (arrow === "left" || arrow === "right") {
+        var forward = (arrow === "right") !== Commons.I18n.rightToLeft
+        convertPanel.step(forward ? 1 : -1)
+      }
+      event.accepted = true
+      return
+    }
     if (previewing) {
       if (event.key === Qt.Key_Space || event.key === Qt.Key_Escape) {
         closePreview()
@@ -296,8 +334,8 @@ PanelWindow {
     radius: Style.cornerRadius
     color: Commons.Color.popups.background
     borderSpec: Border.localOrSurfaceSpec("popups", "border",
-      drop.containsDrag ? win.accent : Commons.Color.popups.border,
-      Commons.Color.popups.border, Math.max(1, Style.space(drop.containsDrag ? 3 : 2)))
+      win.dragIn ? win.accent : Commons.Color.popups.border,
+      Commons.Color.popups.border, Math.max(1, Style.space(win.dragIn ? 3 : 2)))
 
     // Grows from just under full size as it fades in; leaves faster.
     property real shownAmount: win.shown ? 1 : 0
@@ -340,14 +378,9 @@ PanelWindow {
           return
         }
         drag.accept(Qt.CopyAction)
-        if (win.service) win.service.dragHovering = true
       }
-      onExited: if (win.service) win.service.dragHovering = false
       onDropped: function(event) {
-        if (win.service) {
-          win.service.dragHovering = false
-          win.service.acceptDrop(event)
-        }
+        if (win.service) win.service.acceptDrop(event)
       }
     }
 
@@ -386,7 +419,10 @@ PanelWindow {
           }
         }
 
+        // Out of the way of the Convert spot while dragging; nobody moves
+        // the shelf mid-drag.
         Rectangle {
+          visible: !quickTarget.visible
           anchors.centerIn: parent
           width: Style.space(34)
           height: Math.max(3, Style.space(4))
@@ -401,11 +437,85 @@ PanelWindow {
           hint: win.strings ? win.strings.t("shelf.close") : ""
           onActivated: win.service.close()
         }
+
+        // ---------------------------------------------------- quick convert
+        // While something is dragged over the shelf, the header's empty
+        // right corner becomes a second target: files dropped on it go
+        // straight to the Convert view without being shelved. It grows to
+        // name itself when the drag is over it, leftwards, so it stays
+        // under the pointer. Nothing else on the shelf moves.
+        Rectangle {
+          id: quickTarget
+          readonly property bool over: quickDrop.containsDrag
+          visible: win.canConvert && win.dragIn && !win.convertOpen
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          height: Style.space(24)
+          width: over ? quickRow.implicitWidth + Style.space(16) : height
+          radius: height / 2
+          color: over ? Util.alpha(win.accent, 0.22) : Util.alpha(win.foreground, 0.08)
+          border.width: Math.max(1, Style.space(1))
+          border.color: over ? win.accent : Util.alpha(win.foreground, 0.3)
+          Behavior on width { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+
+          Row {
+            id: quickRow
+            anchors.centerIn: parent
+            spacing: Style.space(4)
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: "\u{F1A94}"
+              color: quickTarget.over ? win.accent : win.foreground
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.bodySmall
+            }
+
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: quickTarget.over
+              textFormat: Text.PlainText
+              text: win.strings ? win.strings.t("convert.button") : ""
+              color: win.accent
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              font.weight: Font.DemiBold
+            }
+          }
+
+          // A little bigger than the spot, so it is easy to hit mid-drag.
+          DropArea {
+            id: quickDrop
+            anchors.fill: parent
+            anchors.margins: -Style.space(6)
+            onEntered: function(drag) {
+              if (win.service && win.service.outgoingDrags > 0) {
+                drag.accepted = false
+                return
+              }
+              drag.accept(Qt.CopyAction)
+            }
+            // Files open the Convert view; anything else (text, a picture's
+            // bytes) can't be converted as it is, so it goes on the shelf.
+            onDropped: function(event) {
+              if (!win.service) return
+              var files = event.hasUrls ? ShelfModel.splitUrls(event.urls).files : []
+              if (files.length === 0) {
+                win.service.acceptDrop(event)
+                return
+              }
+              event.accept(Qt.CopyAction)
+              keys.forceActiveFocus()
+              win.service.openConvert(files, true)
+            }
+          }
+        }
       }
 
       // ------------------------------------------------------- empty state
       Rectangle {
-        visible: win.count === 0
+        visible: win.count === 0 && !win.convertOpen
         width: parent.width
         height: win.stackSize + Style.space(24)
         radius: Style.cornerRadius
@@ -437,18 +547,6 @@ PanelWindow {
             font.pixelSize: Style.font.body
             wrapMode: Text.WordWrap
           }
-
-          Text {
-            width: parent.width
-            visible: !drop.containsDrag
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            text: win.strings ? win.strings.t("shelf.pasteHint") : ""
-            color: win.dim
-            font.family: win.fontFamily
-            font.pixelSize: Style.font.caption
-            wrapMode: Text.WordWrap
-          }
         }
       }
 
@@ -456,7 +554,7 @@ PanelWindow {
       // The latest drops fanned into a pile. Drag it to take everything.
       Item {
         id: stack
-        visible: win.count > 0 && !win.expandedView
+        visible: win.count > 0 && !win.expandedView && !win.convertOpen
         width: parent.width
         height: win.stackSize + Style.space(12)
 
@@ -535,11 +633,12 @@ PanelWindow {
       // ------------------------------------------------------------- grid
       GridView {
         id: grid
-        visible: win.expandedView
+        visible: win.expandedView && !win.convertOpen
         width: parent.width
         height: visible ? Math.min(win.maxRows, Math.ceil(count / win.columns)) * cellHeight : 0
         cellWidth: win.tileSize
-        cellHeight: win.tileSize + Style.space(4)
+        // Room for the name and the size under each thumbnail.
+        cellHeight: win.tileSize + Style.space(16)
         clip: true
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
@@ -561,12 +660,14 @@ PanelWindow {
       // "hello.txt" for one item; "3 items ›" for a pile, which opens it.
       Item {
         id: footer
-        visible: win.count > 0
+        visible: win.count > 0 && !win.convertOpen
         width: parent.width
-        height: Math.max(label.implicitHeight, Style.space(18))
+        height: Math.max(label.implicitHeight, Style.space(18)) + (sizeLine.visible ? sizeLine.implicitHeight : 0)
 
         Row {
-          anchors.centerIn: parent
+          id: footerRow
+          anchors.top: parent.top
+          anchors.horizontalCenter: parent.horizontalCenter
           width: Math.min(implicitWidth, parent.width)
           spacing: Style.space(5)
 
@@ -575,6 +676,9 @@ PanelWindow {
             width: Math.min(implicitWidth, footer.width - (chevron.visible ? chevron.implicitWidth + Style.space(5) : 0))
             textFormat: Text.PlainText
             text: !win.service || win.count === 0 ? ""
+              : win.service.convertedCount > 0 && win.strings
+                ? win.strings.tn("convert.done", win.service.convertedCount)
+                    .arg(Commons.I18n.formatNumber(win.service.convertedCount))
               : win.count === 1 ? ShelfModel.baseName(win.service.items[0].path)
               : !win.strings ? ""
               : win.expandedView && win.selectedCount > 0
@@ -582,7 +686,7 @@ PanelWindow {
                     .arg(Commons.I18n.formatNumber(win.selectedCount))
                     .arg(Commons.I18n.formatNumber(win.count))
               : win.strings.tn("shelf.items", win.count).arg(Commons.I18n.formatNumber(win.count))
-            color: footerHover.hovered && win.count > 1 ? win.accent : win.foreground
+            color: (footerHover.hovered && win.count > 1) || win.service.convertedCount > 0 ? win.accent : win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.bodySmall
             font.weight: Font.DemiBold
@@ -602,6 +706,18 @@ PanelWindow {
           }
         }
 
+        Text {
+          id: sizeLine
+          visible: win.shelfSize.known && win.service.convertedCount === 0
+          anchors.top: footerRow.bottom
+          anchors.horizontalCenter: parent.horizontalCenter
+          textFormat: Text.PlainText
+          text: win.sizeText(win.shelfSize.bytes)
+          color: win.dim
+          font.family: win.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
         HoverHandler {
           id: footerHover
           cursorShape: win.count > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -609,6 +725,32 @@ PanelWindow {
         TapHandler {
           onTapped: if (win.count > 1) win.service.setExpanded(!win.service.expanded)
         }
+      }
+
+      // ---------------------------------------------------------- convert
+      // Converts the selection, or everything when nothing is selected.
+      Button {
+        id: convertButton
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: win.count > 0 && win.canConvert && !win.convertOpen
+        bordered: true
+        iconText: "\u{F1A94}"
+        fontSize: Style.font.bodySmall
+        text: !win.strings ? ""
+          : win.expandedView && win.selectedCount > 0
+            ? win.strings.tn("convert.selected", win.selectedCount).arg(Commons.I18n.formatNumber(win.selectedCount))
+          : win.strings.t("convert.button")
+        onClicked: {
+          keys.forceActiveFocus()
+          win.service.openConvert(win.expandedView && win.selectedCount > 0 ? win.selectedPaths : win.draggablePaths, false)
+        }
+      }
+
+      ConvertPanel {
+        id: convertPanel
+        visible: win.convertOpen
+        width: parent.width
+        shelf: win
       }
     }
   }
@@ -896,12 +1038,25 @@ PanelWindow {
       anchors.rightMargin: Style.space(4)
       horizontalAlignment: Text.AlignHCenter
       textFormat: Text.PlainText
+      id: tileName
       text: tile.missing && win.strings ? win.strings.t("shelf.missing") : tile.name
       color: tile.missing ? Commons.Color.urgent : win.foreground
       font.family: win.fontFamily
       font.pixelSize: Style.font.caption
       elide: Text.ElideMiddle
       maximumLineCount: 1
+    }
+
+    Text {
+      readonly property bool sized: !!tile.info && tile.info.exists !== false && !tile.isDir && isFinite(Number(tile.info.size))
+      visible: sized
+      anchors.top: tileName.bottom
+      anchors.horizontalCenter: parent.horizontalCenter
+      textFormat: Text.PlainText
+      text: sized ? win.sizeText(tile.info.size) : ""
+      color: win.dim
+      font.family: win.fontFamily
+      font.pixelSize: Style.font.caption
     }
 
     // Take it off the shelf (the file itself is left alone).

@@ -5,7 +5,7 @@ const path = require("path")
 
 const source = fs.readFileSync(path.join(__dirname, "..", "ShelfModel.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
-const M = new Function(source + "\nreturn { isSafePath, sanitizeItems, parseStore, serialize, withAdded, without, pathFromUrl, uriFromPath, uriList, splitUrls, baseName, extension, isImage, glyphFor, clipName, clampText, isInside, screenIndexAt, placement, stackCards, selectClick, selectAll, selectedIn, dragSet, droppedElsewhere, bytesFormat, nameFromFormat, sniffImage, droppedFileName, previewKind, sizeParts, previewList, prunePreview, stepIndex, pdfBody, MAX_ITEMS }")()
+const M = new Function(source + "\nreturn { isSafePath, sanitizeItems, parseStore, serialize, withAdded, without, pathFromUrl, uriFromPath, uriList, splitUrls, baseName, extension, isImage, glyphFor, clipName, clampText, isInside, screenIndexAt, placement, stackCards, selectClick, selectAll, selectedIn, dragSet, droppedElsewhere, bytesFormat, nameFromFormat, sniffImage, droppedFileName, previewKind, sizeParts, previewList, prunePreview, stepIndex, pdfBody, totalSize, MAX_ITEMS }")()
 
 let passed = 0
 function test(name, fn) {
@@ -306,6 +306,18 @@ test("a PDF page is shown whole, beside its thumbnails", () => {
   assert.deepStrictEqual(M.pdfBody(842 / 595, 0, 600, 700), { width: 600, height: Math.round(600 * 595 / 842) })
   // Not known yet: the whole box.
   assert.deepStrictEqual(M.pdfBody(0, 90, 900, 700), { width: 900, height: 700 })
+})
+
+test("sizes add up files only, never folders or missing ones", () => {
+  const meta = {
+    "/a.png": { exists: true, dir: false, size: 1000 },
+    "/b.jpg": { exists: true, dir: false, size: 24 },
+    "/dir": { exists: true, dir: true, size: 4096 },
+    "/gone": { exists: false, dir: false, size: 0 }
+  }
+  assert.deepStrictEqual(M.totalSize(["/a.png", "/b.jpg", "/dir", "/gone"], meta), { bytes: 1024, known: true })
+  assert.deepStrictEqual(M.totalSize(["/dir"], meta), { bytes: 0, known: false })
+  assert.deepStrictEqual(M.totalSize(["/new"], {}), { bytes: 0, known: false })
 })
 
 console.log("shelf-model: " + passed + " passed")

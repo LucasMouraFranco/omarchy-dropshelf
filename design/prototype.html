@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dropshelf Convert Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Colors from the Abstract Black Omarchy theme, so it looks like the shelf. */
+  :root {
+    --desk: #141416; --bg: #0e0e10; --card: #0b0b0bf2; --raised: #1c1d21;
+    --text: #d7dae0; --dim: #8d9199; --muted: #5a5f6b; --accent: #8fb4de;
+    --accent-soft: #8fb4de26; --line: #d7dae040; --hair: #d7dae01f;
+    --font: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); }
+  button { font: inherit; color: inherit; }
+  .top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--hair); }
+  .top h1 { font-size: 14px; margin: 0 12px 0 0; }
+  label.toggle { display: flex; gap: 8px; align-items: center; color: var(--dim); cursor: pointer; }
+  .ghost-btn { background: none; border: 1px solid var(--hair); border-radius: 8px; padding: 6px 12px; cursor: pointer; color: var(--dim); }
+  main { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 66px); min-height: 520px; }
+  aside { padding: 20px 24px; border-right: 1px solid var(--hair); overflow-y: auto; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height: auto; } .desk { min-height: 560px; } }
+  aside h2 { font-size: 11px; letter-spacing: 2px; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .files { display: grid; gap: 6px; margin-bottom: 24px; }
+  .file { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 8px; cursor: grab; user-select: none; }
+  .file.sel { border-color: var(--accent); background: var(--accent-soft); }
+  .file .ext { font-size: 10px; color: var(--muted); margin-left: auto; }
+  .help { color: var(--dim); font-size: 12px; padding-left: 18px; }
+  .help li { margin-bottom: 6px; }
+  .log { margin-top: 18px; font-size: 11px; color: var(--muted); }
+  .desk { position: relative; background: var(--desk); display: grid; place-items: center; padding: 40px 16px; overflow: hidden; }
+
+  /* ---- shelf ---- */
+  .shelf { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; width: 178px; display: flex; flex-direction: column; gap: 10px; }
+  .shelf.conv { width: 244px; }
+  .shelf.grid { width: 332px; }
+  .handle { height: 28px; display: flex; align-items: center; justify-content: space-between; color: var(--dim); }
+  .handle .grab { width: 34px; height: 4px; border-radius: 2px; background: var(--line); }
+  .icon-btn { width: 24px; height: 24px; display: grid; place-items: center; background: none; border: 0; border-radius: 6px; cursor: pointer; color: var(--dim); padding: 0; }
+  .icon-btn:hover { background: var(--hair); color: var(--text); }
+  .pile { position: relative; height: 108px; cursor: pointer; }
+  .pile .fc { position: absolute; left: 50%; top: 6px; width: 77px; height: 96px; margin-left: -38px; border: 1px solid var(--line); border-radius: 12px; background: #121214; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 10px; color: var(--dim); }
+  .pile .fc.new { border-color: var(--accent); color: var(--accent); }
+  .badge { position: absolute; z-index: 10; right: -6px; top: 2px; background: var(--accent); color: #0b0b0b; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+  .count { text-align: center; font-weight: 600; font-size: 12px; background: none; border: 0; cursor: pointer; padding: 0; }
+  .count:hover { color: var(--accent); }
+  .empty { height: 120px; border: 1px dashed var(--line); border-radius: 12px; display: grid; place-items: center; color: var(--dim); text-align: center; font-size: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-height: 300px; overflow-y: auto; }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border-radius: 8px; cursor: pointer; font-size: 9px; color: var(--dim); overflow: hidden; }
+  .tile .th { width: 52px; height: 62px; border: 1px solid var(--line); border-radius: 8px; background: #d7dae00f; display: grid; place-items: center; font-size: 10px; }
+  .tile.sel { background: #8fb4de1f; color: var(--accent); }
+  .tile.sel .th { border-color: var(--accent); }
+  .tile.new .th { color: var(--accent); }
+  .tile span { max-width: 68px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { height: 28px; border-radius: 6px; border: 1px solid #8fb4de66; background: #8fb4de1a; color: var(--accent); font-weight: 600; font-size: 12px; cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: center; }
+  .btn:hover { background: #8fb4de33; border-color: var(--accent); }
+  .btn.solid { background: var(--accent); color: #0b0b0b; border-color: var(--accent); }
+
+  /* ---- drag-in ---- */
+  .drop { height: 170px; border: 1px dashed var(--line); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--dim); }
+  .drop small, .target small { font-size: 9px; color: var(--muted); }
+  .drop.hover { border: 1.5px solid var(--accent); background: #8fb4de1a; color: var(--accent); }
+  .target { height: 40px; border: 1px solid var(--hair); background: #d7dae00a; border-radius: 10px; display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: var(--dim); }
+  .target.hover { border: 1.5px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+  /* ---- convert view ---- */
+  .chead { display: flex; gap: 8px; align-items: center; font-size: 10px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .note { font-size: 9px; color: var(--dim); }
+  .fmt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .zone { border: 1px solid var(--hair); background: #d7dae00a; border-radius: 10px; min-height: 46px; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 4px; cursor: pointer; text-align: center; }
+  .zone b { font-size: 12px; }
+  .zone small { font-size: 9px; color: var(--muted); }
+  .zone:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .zone:hover b, .zone:hover small { color: var(--accent); }
+  .zone.off { opacity: .45; cursor: not-allowed; }
+  .zone.off:hover { background: #d7dae00a; border-color: var(--hair); }
+  .zone.off:hover b, .zone.off:hover small { color: inherit; }
+  .zone.blank { visibility: hidden; }
+  .pager { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--dim); }
+  .nav { width: 30px; height: 28px; border-radius: 7px; border: 1px solid var(--hair); background: none; cursor: pointer; color: var(--text); display: grid; place-items: center; padding: 0; }
+  .nav:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .nav:disabled { opacity: .35; cursor: default; }
+  .link { background: none; border: 0; color: var(--accent); font-size: 10px; cursor: pointer; }
+  /* Floats under the shelf so showing it never moves the grid under the pointer. */
+  #needsTip { position: absolute; left: 14px; right: 14px; top: calc(100% + 6px); z-index: 5; }
+  .tip { font-size: 10px; color: var(--dim); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .setup { border: 1px solid var(--hair); background: #d7dae00a; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; }
+  .setup b { font-size: 13px; }
+  .setup p { margin: 0; font-size: 10px; color: var(--dim); }
+  .setup .btn { width: 100%; }
+
+  /* ---- progress ---- */
+  .track { height: 4px; border-radius: 2px; background: #d7dae01a; overflow: hidden; }
+  .track i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+  .prow { display: flex; justify-content: space-between; font-size: 10px; }
+  .prow button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 10px; padding: 0; }
+  .done { font-size: 10px; color: var(--accent); text-align: center; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Dropshelf · convert (4A refined)</h1>
+  <label class="toggle"><input type="checkbox" id="setupBox"> Converter already set up</label>
+  <button class="ghost-btn" id="reset">Empty shelf</button>
+</div>
+<main>
+  <aside>
+    <h2>SAMPLE FILES</h2>
+    <div class="files" id="files"></div>
+    <h2>TRY</h2>
+    <ul class="help">
+      <li>Drag files onto the shelf to add them. Click files here to select several first.</li>
+      <li>Real files from your file manager work too.</li>
+      <li>Click <b>Convert</b> to convert what's on the shelf. Click "N items ›" to open the grid and pick some first.</li>
+      <li>In the format grid: ‹ › arrows, the mouse wheel, or ← → keys turn pages. Esc goes back.</li>
+      <li>Quick path: drop on the small <b>Convert</b> target. Only the result goes on the shelf.</li>
+      <li>Untick "set up" to see the first-time flow.</li>
+    </ul>
+    <div class="log" id="log"></div>
+  </aside>
+  <div class="desk" id="desk"></div>
+</main>
+
+<script>
+// ---------------------------------------------------------------- catalog
+// A hand-made slice of what OmaFilee's catalog.json offers per file type.
+// Conversion is simulated: nothing is read or written.
+const KINDS = {
+  images: "heic jpg jpeg png webp gif bmp tiff avif",
+  pdf: "pdf", docs: "docx doc odt rtf", sheets: "xlsx csv ods", slides: "pptx odp key",
+  text: "md txt html", ebooks: "epub mobi azw3 fb2", video: "mp4 mov mkv webm avi",
+  audio: "mp3 wav flac m4a ogg opus aac", archives: "zip 7z tar gz rar",
+  fonts: "ttf otf woff woff2", data: "json yaml yml xml toml",
+};
+const MIME = [[/^image\//, "images"], [/pdf/, "pdf"], [/^video\//, "video"], [/^audio\//, "audio"],
+  [/epub/, "ebooks"], [/wordprocessing|msword|opendocument\.text|rtf/, "docs"],
+  [/spreadsheet|ms-excel|text\/csv/, "sheets"], [/presentation|powerpoint/, "slides"],
+  [/^text\/(markdown|plain|html)/, "text"], [/json|yaml|xml|toml/, "data"],
+  [/zip|7z|tar|gzip|rar/, "archives"], [/^font\//, "fonts"]];
+const NAMES = { "mp4-720": "MP4 720p", "mp3-128": "MP3 128k", "compress-image": "Compress", "compress-pdf": "Compress",
+  "compress-video": "Compress", "compress-audio": "Compress", "half-size": "Half size", "remove-background": "Remove bg",
+  "rotate-left": "Rotate left", "rotate-right": "Rotate right", "flip": "Flip", "merge-pdf": "Merge PDF",
+  "long-image": "Long image", "pdf-split": "Split pages", "ocr": "Searchable", "merge-videos": "Merge videos",
+  "merge-audio": "Merge audio", "extract-audio": "Extract audio", "extract": "Extract", "zip-all": "Zip all",
+  "to-tgz": "TAR.GZ", "to-md": "Markdown", "to-kepub": "KEPUB" };
+const OUT = { "mp4-720": "mp4", "mp3-128": "mp3", "remove-background": "png", "merge-pdf": "pdf", "long-image": "png",
+  "pdf-split": "pdf", "ocr": "pdf", "extract-audio": "m4a", "zip-all": "zip", "to-tgz": "tar.gz", "to-kepub": "kepub.epub" };
+const SINGLE = new Set(["merge-pdf", "long-image", "merge-videos", "merge-audio", "zip-all"]);
+const NEEDS = { "to-azw3": "calibre", "to-mobi": "calibre", "to-kepub": "calibre", "to-latex": "Pandoc", "to-rst": "Pandoc", "to-asciidoc": "Pandoc" };
+// Grid order: OmaFilee's default picks first, the rest after.
+const PRESETS = {
+  images: "to-jpg to-png to-webp to-pdf merge-pdf compress-image half-size rotate-left rotate-right remove-background to-avif to-tiff to-gif to-ico to-bmp flip long-image",
+  pdf: "to-docx to-xlsx to-png to-jpg to-txt merge-pdf pdf-split compress-pdf rotate-left rotate-right to-md to-html to-epub ocr long-image",
+  docs: "to-pdf to-docx to-odt to-rtf to-txt to-md to-html to-epub to-png merge-pdf to-latex",
+  sheets: "to-xlsx to-csv to-pdf to-ods to-json to-html to-md to-png merge-pdf",
+  slides: "to-pdf to-pptx to-png to-jpg to-odp to-docx to-md to-txt merge-pdf",
+  text: "to-pdf to-docx to-html to-md to-txt to-epub to-odt to-rtf merge-pdf to-latex to-asciidoc to-rst",
+  ebooks: "to-epub to-pdf to-azw3 to-mobi to-kepub to-docx to-txt to-md to-html to-fb2",
+  video: "to-mp4 mp4-720 compress-video to-webm to-mov to-mkv to-gif to-mp3 extract-audio merge-videos rotate-left rotate-right",
+  audio: "to-mp3 mp3-128 to-m4a to-wav to-flac to-ogg to-opus to-aac compress-audio merge-audio",
+  archives: "extract to-zip to-7z to-tgz to-tar zip-all",
+  fonts: "to-woff2 to-woff to-ttf to-otf to-eot",
+  data: "to-json to-csv to-xlsx to-yaml to-xml to-toml to-html to-md",
+};
+function preset(id) {
+  const fmt = id.startsWith("to-") || id === "mp4-720" || id === "mp3-128";
+  const out = OUT[id] || (id.startsWith("to-") ? id.slice(3) : null);
+  const group = fmt ? "format" : /rotate|flip/.test(id) ? "turn" : /merge|split|long|extract|zip-all/.test(id) ? "combine" : "edit";
+  return { id, out, single: SINGLE.has(id), needs: NEEDS[id] || null,
+    name: NAMES[id] || (out ? out.toUpperCase() : id),
+    hint: NEEDS[id] ? "Needs " + NEEDS[id] : SINGLE.has(id) ? "1 file" : fmt ? "." + out : group };
+}
+const extOf = (name) => (name.match(/\.([a-z0-9]+)$/i) || [, ""])[1].toLowerCase();
+const kindOfExt = (ext) => Object.keys(KINDS).find((k) => KINDS[k].split(" ").includes(ext)) || null;
+const kindsOf = (names) => [...new Set(names.map((n) => kindOfExt(extOf(n))))];
+// Conversions that fit every file given, minus "to the format they already are".
+function presetsFor(names) {
+  const kinds = kindsOf(names), exts = names.map(extOf);
+  if (!kinds.length || kinds.includes(null)) return [];
+  let ids = PRESETS[kinds[0]].split(" ");
+  for (const k of kinds.slice(1)) { const other = PRESETS[k].split(" "); ids = ids.filter((id) => other.includes(id)); }
+  const same = (a, b) => a === b || (a === "jpg" && b === "jpeg") || (a === "yaml" && b === "yml");
+  // Ones that need missing software go last, as in OmaFilee, so page 1 is all usable.
+  const list = ids.map(preset).filter((p) => !(p.out && exts.every((e) => same(p.out, e))));
+  return [...list.filter((p) => !p.needs), ...list.filter((p) => p.needs)];
+}
+function describe(names) {
+  const kinds = kindsOf(names), n = names.length;
+  const word = kinds.length === 1 && kinds[0] && kinds[0] !== "pdf" ? (kinds[0] === "images" ? "image" : kinds[0].replace(/s$/, ""))
+    : kinds.length === 1 && kinds[0] === "pdf" ? "PDF" : "file";
+  const exts = [...new Set(names.map(extOf))];
+  return exts.length === 1 && kinds[0] !== "audio" ? `${n} ${exts[0].toUpperCase()}` : `${n} ${word}${n === 1 || word === "audio" ? "" : "s"}`;
+}
+
+// ---------------------------------------------------------------- state
+const SAMPLES = ["IMG_2041.heic", "IMG_2042.heic", "IMG_2043.heic", "screenshot.png", "report.pdf", "notes.docx",
+  "budget.xlsx", "holiday.mp4", "song.flac", "novel.epub", "readme.md", "config.json", "Inter.ttf", "photos.zip"];
+const PER_PAGE = 6;
+const S = {
+  setUp: true,
+  items: [],                     // [{ name, isNew }]
+  picked: new Set(["IMG_2041.heic", "IMG_2042.heic", "IMG_2043.heic"]),  // sample list selection
+  selected: new Set(),           // shelf grid selection
+  view: "stack",                 // stack | grid | convert
+  conv: null,                    // { files, quick, page } in the convert view
+  drag: null,                    // { names?, count } while files hover the page
+  hover: null,                   // "add" | "convert" while dragging
+  busy: null, flash: null,
+};
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function log(msg) { const l = $("#log"); l.insertAdjacentHTML("afterbegin", `<div>${esc(msg)}</div>`); while (l.children.length > 8) l.lastChild.remove(); }
+const ICON = {
+  file: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>`,
+  swap: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></svg>`,
+  left: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>`,
+  right: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  back: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>`,
+  plus: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  down: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>`,
+};
+
+// ---------------------------------------------------------------- sample files
+function renderFiles() {
+  $("#files").innerHTML = SAMPLES.map((n) =>
+    `<div class="file ${S.picked.has(n) ? "sel" : ""}" draggable="true" data-name="${esc(n)}">${esc(n.replace(/\.[^.]+$/, ""))}<span class="ext">${esc(extOf(n).toUpperCase())}</span></div>`).join("");
+}
+$("#files").addEventListener("click", (e) => {
+  const f = e.target.closest(".file"); if (!f) return;
+  const n = f.dataset.name; S.picked.has(n) ? S.picked.delete(n) : S.picked.add(n); renderFiles();
+});
+$("#files").addEventListener("dragstart", (e) => {
+  const f = e.target.closest(".file"); if (!f) return;
+  const names = S.picked.has(f.dataset.name) ? [...S.picked] : [f.dataset.name];
+  e.dataTransfer.setData("text/x-dropshelf", JSON.stringify(names));
+  // Values can't be read during dragover, only types, so the count rides along as a type.
+  e.dataTransfer.setData("application/x-count-" + names.length, "1");
+  e.dataTransfer.effectAllowed = "copy";
+});
+
+// ---------------------------------------------------------------- rendering
+const handle = () => `<div class="handle"><button class="icon-btn" data-act="close" title="Close and empty">✕</button><span class="grab"></span><span style="width:24px"></span></div>`;
+function stackHtml() {
+  const top = S.items.slice(-3);
+  const cards = top.map((it, i) => {
+    const d = top.length - 1 - i, rot = d === 0 ? 0 : d === 1 ? -4 : 4, dx = d === 0 ? 0 : d === 1 ? 10 : -10;
+    return `<div class="fc ${it.isNew ? "new" : ""}" style="transform:translate(${dx}px,${-d * 2}px) rotate(${rot}deg);z-index:${i}">${ICON.file}${esc(extOf(it.name).toUpperCase())}</div>`;
+  }).join("");
+  return `<div class="pile" data-act="expand">${cards}${S.flash ? `<span class="badge">${esc(S.flash)}</span>` : ""}</div>`;
+}
+function gridHtml() {
+  return `<div class="tiles">${S.items.map((it) => `<div class="tile ${S.selected.has(it.name) ? "sel" : ""} ${it.isNew ? "new" : ""}" data-tile="${esc(it.name)}">
+    <div class="th">${esc(extOf(it.name).toUpperCase())}</div><span title="${esc(it.name)}">${esc(it.name)}</span></div>`).join("")}</div>`;
+}
+function footerHtml() {
+  if (S.busy) {
+    const b = S.busy;
+    return `<div class="track"><i style="width:${Math.round(b.progress * 100)}%"></i></div>
+      <div class="prow"><span>${esc(b.label)}</span><button data-act="cancel">Cancel</button></div>
+      <div class="note" style="color:var(--muted)">${esc(b.note)}</div>`;
+  }
+  const n = S.items.length, sel = S.view === "grid" ? S.selected.size : 0;
+  const label = S.view === "grid" ? (sel ? `${sel} of ${n} selected` : `${n} items ‹`) : `${n} item${n === 1 ? "" : "s"} ›`;
+  const done = S.flash ? `<div class="done">✓ ${esc(S.flash.replace("+", ""))} saved next to the originals</div>` : "";
+  const btn = `<button class="btn" data-act="convert">${ICON.swap} Convert${sel ? ` ${sel}` : ""}</button>`;
+  return `<button class="count" data-act="${S.view === "grid" ? "collapse" : "expand"}">${label}</button>${done}${btn}`;
+}
+function dragHtml() {
+  const what = S.drag.count > 0 ? `${S.drag.count} file${S.drag.count === 1 ? "" : "s"}` : "";
+  return `<div class="drop ${S.hover === "add" ? "hover" : ""}" data-drop="add">${ICON.plus}<span>${S.hover === "add" ? "Release to add" : "Drop to add"}</span><small>${what}</small></div>
+    ${S.busy ? "" : `<div class="target ${S.hover === "convert" ? "hover" : ""}" data-drop="convert">${ICON.swap}<span>${S.hover === "convert" ? "Release to convert" : "Convert"}</span></div>`}`;
+}
+function convertHtml() {
+  const C = S.conv;
+  const head = `<div class="chead"><button class="icon-btn" data-act="back" title="Back (Esc)">${ICON.back}</button>Convert ${esc(describe(C.files))}</div>`;
+  const note = C.quick ? `<div class="note">Not shelved. Only the result will be.</div>` : "";
+  const foot = C.quick ? `<button class="link" data-act="shelve-instead">Add to shelf instead</button>` : "";
+  if (!S.setUp) {
+    if (S.busy) return head + note + footerHtml();
+    return head + note + `<div class="setup">${ICON.down}<b>Set up converting</b><p>A one-time 67 MB download. 40+ conversions, all offline, nothing to install.</p>
+      <button class="btn solid" data-act="setup">Set up</button></div>` + foot;
+  }
+  const list = presetsFor(C.files);
+  if (!list.length) return head + `<div class="tip">${kindsOf(C.files).includes(null) ? "There's nothing to convert this kind of file to." : "These files have nothing in common to convert to. Select files of one kind."}</div>` + foot;
+  const pages = Math.ceil(list.length / PER_PAGE);
+  C.page = Math.max(0, Math.min(C.page, pages - 1));
+  const shown = list.slice(C.page * PER_PAGE, C.page * PER_PAGE + PER_PAGE);
+  while (shown.length < PER_PAGE && pages > 1) shown.push(null);  // keep the grid's height steady between pages
+  const zones = shown.map((p) => p
+    ? `<div class="zone ${p.needs ? "off" : ""}" data-preset="${p.id}" ${p.needs ? `data-needs="${esc(p.needs)}"` : ""}><b>${esc(p.name)}</b><small>${esc(p.hint)}</small></div>`
+    : `<div class="zone blank"></div>`).join("");
+  const pager = pages > 1 ? `<div class="pager"><button class="nav" data-act="prev" ${C.page === 0 ? "disabled" : ""} title="Previous (←)">${ICON.left}</button>
+    <span>${C.page + 1} / ${pages}</span><button class="nav" data-act="next" ${C.page === pages - 1 ? "disabled" : ""} title="Next (→)">${ICON.right}</button></div>` : "";
+  const tip = `<div class="tip" id="needsTip" hidden></div>`;
+  return head + note + `<div class="fmt-grid" id="fmtGrid">${zones}</div>` + pager + tip + foot;
+}
+function render() {
+  $("#setupBox").checked = S.setUp;
+  let body, cls = "";
+  if (S.drag) body = dragHtml();
+  else if (S.view === "convert") { body = convertHtml(); cls = "conv"; }
+  else if (!S.items.length && !S.busy) body = `<div class="empty">Drop files here<br><small style="color:var(--muted)">or shake the mouse</small></div>`;
+  else if (S.view === "grid") { body = gridHtml() + footerHtml(); cls = "grid"; }
+  else body = stackHtml() + footerHtml();
+  $("#desk").innerHTML = `<div class="shelf ${cls}" id="shelf">${handle()}${body}</div>`;
+}
+
+// ---------------------------------------------------------------- actions
+function addFiles(names) {
+  const have = new Set(S.items.map((i) => i.name));
+  const fresh = names.filter((n) => !have.has(n));
+  S.items.forEach((i) => (i.isNew = false));
+  S.items.push(...fresh.map((name) => ({ name })));
+  if (fresh.length) log(`Shelved ${fresh.length} file${fresh.length === 1 ? "" : "s"}`);
+}
+function openConvert(files, quick) {
+  if (!files.length) return;
+  S.conv = { files, quick, page: 0 }; S.view = "convert"; render();
+}
+function outputs(files, p) {
+  if (p.single) return [p.id === "zip-all" ? "archive.zip" : `merged.${p.out || extOf(files[0])}`];
+  if (p.id === "extract") return files.map((f) => f.replace(/\.[^.]+$/, "") + "/");
+  const suffix = p.out ? "" : "-" + p.id.split("-")[0];
+  return files.map((f) => f.replace(/\.[^.]+$/, "") + suffix + "." + (p.out || extOf(f)));
+}
+function progress(label, note, steps, stepMs, onDone) {
+  let done = 0, tick = 0;
+  S.busy = { label: label(0), note: note(0), progress: 0 };
+  S.busy.timer = setInterval(() => {
+    tick++;
+    S.busy.progress = Math.min(1, (done + (tick % 6) / 6) / steps);
+    if (tick % 6 === 0) { done++; S.busy.label = label(done); S.busy.note = note(done); }
+    if (done >= steps) { clearInterval(S.busy.timer); S.busy = null; onDone(); }
+    render();
+  }, stepMs / 6);
+  render();
+}
+function convert(p) {
+  const { files, quick } = S.conv;
+  const outs = outputs(files, p);
+  S.view = "stack"; S.conv = null; S.selected.clear();
+  progress((d) => `${p.name} · ${d} of ${files.length}`, (d) => files[Math.min(d, files.length - 1)], files.length, 700, () => {
+    S.items.forEach((i) => (i.isNew = false));
+    S.items.push(...outs.map((name) => ({ name, isNew: true })));
+    S.flash = `+${outs.length} ${(p.out || extOf(outs[0]) || p.name).toUpperCase()}`;
+    log(`${quick ? "Quick-converted" : "Converted"} ${files.length} → ${outs.length} (${p.name}, simulated)`);
+    setTimeout(() => { S.flash = null; render(); }, 4000);
+  });
+}
+function setUp() {
+  progress((d) => `Setting up · ${Math.round((d / 10) * 100)}%`, (d) => `${Math.round(d * 6.7)} of 67 MB`, 10, 250, () => {
+    S.setUp = true; log("Converter set up (simulated)");
+  });
+}
+// Hover only restyles the two drop areas in place. Re-rendering the nodes
+// under the pointer mid-drag can stall the drag in Chromium.
+function showHover() {
+  const add = $('[data-drop="add"]'), conv = $('[data-drop="convert"]');
+  if (add) { add.classList.toggle("hover", S.hover === "add"); $("span", add).textContent = S.hover === "add" ? "Release to add" : "Drop to add"; }
+  if (conv) { conv.classList.toggle("hover", S.hover === "convert"); $("span", conv).textContent = S.hover === "convert" ? "Release to convert" : "Convert"; }
+}
+function endDrag() { S.drag = null; S.hover = null; render(); }
+
+// ---------------------------------------------------------------- drag and drop
+// dragover keeps firing while files hover the page (at least every ~550 ms,
+// even with the mouse still), so a long gap means the drag ended elsewhere.
+// Leaving the window ends it at once.
+let lastOver = 0;
+setInterval(() => { if (S.drag && Date.now() - lastOver > 1200) endDrag(); }, 200);
+document.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) endDrag();
+});
+document.addEventListener("dragover", (e) => {
+  e.preventDefault(); // never let the browser open a dropped file
+  lastOver = Date.now();
+  if (!S.drag) {
+    const types = [...e.dataTransfer.types];
+    if (!types.includes("Files") && !types.includes("text/x-dropshelf")) { e.dataTransfer.dropEffect = "none"; return; }
+    const countType = types.find((t) => t.startsWith("application/x-count-"));
+    S.drag = { count: countType ? +countType.slice(20) : [...e.dataTransfer.items].filter((i) => i.kind === "file").length };
+    S.hover = null; render();
+  }
+  const z = e.target.closest && e.target.closest("[data-drop]");
+  const id = z ? z.dataset.drop : e.target.closest && e.target.closest("#shelf") ? "add" : null;
+  e.dataTransfer.dropEffect = id ? "copy" : "none";
+  if (id !== S.hover) { S.hover = id; showHover(); }
+});
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const id = S.hover;
+  const sample = e.dataTransfer.getData("text/x-dropshelf");
+  const names = sample ? JSON.parse(sample) : [...e.dataTransfer.files].map((f) => f.name);
+  S.drag = null; S.hover = null;
+  if (!id || !names.length) return render();
+  if (id === "convert") return openConvert(names, true);
+  addFiles(names);
+  if (S.view === "convert") S.view = "stack";
+  render();
+});
+
+// ---------------------------------------------------------------- clicks, keys, wheel
+document.addEventListener("click", (e) => {
+  const tile = e.target.closest("[data-tile]");
+  if (tile) { const n = tile.dataset.tile; S.selected.has(n) ? S.selected.delete(n) : S.selected.add(n); return render(); }
+  const z = e.target.closest("[data-preset]");
+  if (z && !z.dataset.needs) return convert(preset(z.dataset.preset));
+  const act = e.target.closest("[data-act]"); if (!act) return;
+  const a = act.dataset.act, C = S.conv;
+  if (a === "close") { S.items = []; S.selected.clear(); S.view = "stack"; S.conv = null; log("Closed and emptied"); }
+  if (a === "expand" && S.items.length) S.view = "grid";
+  if (a === "collapse") { S.view = "stack"; S.selected.clear(); }
+  if (a === "convert") { const files = S.selected.size ? [...S.selected] : S.items.map((i) => i.name); return openConvert(files, false); }
+  if (a === "back") { S.view = "stack"; S.conv = null; }
+  if (a === "prev" && C) C.page--;
+  if (a === "next" && C) C.page++;
+  if (a === "setup") return setUp();
+  if (a === "shelve-instead" && C) { addFiles(C.files); S.view = "stack"; S.conv = null; }
+  if (a === "cancel" && S.busy) { clearInterval(S.busy.timer); S.busy = null; log("Cancelled"); }
+  render();
+});
+// The "Needs calibre" tip is filled in place: re-rendering on hover would
+// replace the hovered node and fire mouseover again, in a loop.
+document.addEventListener("mouseover", (e) => {
+  const tip = $("#needsTip"); if (!tip) return;
+  const z = e.target.closest("[data-preset]");
+  const needs = z && z.dataset.needs;
+  tip.hidden = !needs;
+  if (needs) tip.innerHTML = `<b>Needs ${esc(needs)}.</b> Install it and this turns on by itself.`;
+});
+document.addEventListener("keydown", (e) => {
+  if (S.view !== "convert" || !S.conv) return;
+  if (e.key === "ArrowLeft") { S.conv.page--; render(); }
+  if (e.key === "ArrowRight") { S.conv.page++; render(); }
+  if (e.key === "Escape") { S.view = "stack"; S.conv = null; render(); }
+});
+// The mouse wheel turns pages too, as on OmaFilee's dial. One page per notch.
+let wheelAt = 0;
+document.addEventListener("wheel", (e) => {
+  if (S.view !== "convert" || !S.conv || !e.target.closest("#fmtGrid")) return;
+  e.preventDefault();
+  if (Date.now() - wheelAt < 250) return;
+  wheelAt = Date.now(); S.conv.page += e.deltaY > 0 ? 1 : -1; render();
+}, { passive: false });
+$("#setupBox").addEventListener("change", (e) => { S.setUp = e.target.checked; render(); });
+$("#reset").addEventListener("click", () => { S.items = []; S.selected.clear(); S.view = "stack"; S.conv = null; S.flash = null; render(); });
+
+renderFiles();
+render();
+</script>
+</body>
+</html>
