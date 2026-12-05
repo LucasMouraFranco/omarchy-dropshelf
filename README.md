@@ -73,6 +73,36 @@ only remembers *where* files are; it never moves, copies or deletes your files.
 The only files it deletes are the text clips it wrote itself, when you remove
 them.
 
+## Converting files
+
+The shelf can convert files to other formats: pictures, PDFs, documents,
+spreadsheets, video, audio, ebooks, archives and more, with the same
+converter as [OmaFilee](https://github.com/daniel-marr/omarchy-plugin-omafilee).
+OmaFilee itself is not needed.
+
+- **Convert** under the stack opens a grid of what the files can become,
+  six at a time. In the grid view it converts the selection, or everything
+  when nothing is selected. Page with the ‹ › arrows, the mouse wheel or
+  ← →, and go back with Escape.
+- **Drop to convert.** While you drag something over the shelf, a small
+  Convert spot lights up in the top-right corner of its header. Files dropped
+  there go straight to the grid without being shelved; only the result is.
+  *Add to shelf instead* shelves them after all.
+- The converted files go on the shelf **in place of their originals**. Only
+  the shelf entry of an original goes; the file itself is never touched. Turn
+  on *Keep the originals after converting* to keep both.
+- Converted files live **only on the shelf**, in its `clips/` folder, until you
+  drag them where you want them, and are cleaned up like clips. Turn on *Save
+  converted files next to the originals* to save them in the original's
+  folder instead (never over it: a number is added).
+- Conversions that need a tool you don't have (FFmpeg, LibreOffice, Pandoc,
+  ...) are listed last and faded, with the tool's name. Install it and they
+  turn on.
+- **First use** asks to set up the converter: a one-time download of about
+  67 MB from OmaFilee's GitHub releases into `~/.local/share/dropshelf`. It is
+  checked against the exact size and SHA-256 in `engine.lock.json` before
+  anything is unpacked. To remove it, delete that folder.
+
 ## Shake sensitivity
 
 If the shelf opens when you don't want it, **click the bar icon**. The
@@ -113,6 +143,8 @@ All of these can be changed from the bar icon's menu, or under the
 | `autoHideSeconds` | `4` | How long an untouched shelf stays open. |
 | `removeAfterDragOut` | `true` | Items leave the shelf once dropped elsewhere. |
 | `clearOnClose` | `true` | The × empties the shelf as well as closing it. |
+| `keepOriginals` | `false` | After converting, keep the originals on the shelf beside the results. |
+| `saveNextToOriginals` | `false` | Save converted files in the original's folder instead of only on the shelf. |
 | `showCount` | `true` | Number next to the bar icon. |
 
 ## Scripting
@@ -126,6 +158,7 @@ omarchy-shell lucasmourafranco.dropshelf remove ~/file.pdf
 omarchy-shell lucasmourafranco.dropshelf clear
 omarchy-shell lucasmourafranco.dropshelf paste           # clipboard onto the shelf, and show it
 omarchy-shell lucasmourafranco.dropshelf expand           # expand | collapse
+omarchy-shell lucasmourafranco.dropshelf convert          # open the Convert view for everything
 omarchy-shell lucasmourafranco.dropshelf move 1200 300    # top-left, screen pixels
 omarchy-shell lucasmourafranco.dropshelf strength 3       # until the next shell start
 omarchy-shell lucasmourafranco.dropshelf state
@@ -163,6 +196,10 @@ To paste onto the shelf from anywhere, bind the `paste` command to a key in
   where only the card takes input or drops, so it can be moved smoothly. It
   takes the keyboard only when clicked, because Wayland tells a window about
   Ctrl and Shift only while it has the keyboard. `Panel.qml` is the bar icon and its settings card.
+- `Converter.qml` sets up and runs the converter (Filee's command line, as
+  OmaFilee builds it), following OmaFilee's own set-up: download, check size,
+  checksum and contents, then unpack. `Convert.js` and `EngineInstall.js` hold
+  the logic and are ported from OmaFilee. `ConvertPanel.qml` is the grid.
 
 ## Development
 
@@ -172,6 +209,7 @@ ln -s "$PWD/omarchy-dropshelf" ~/.config/omarchy/plugins/lucasmourafranco.dropsh
 omarchy plugin enable lucasmourafranco.dropshelf --section right
 
 node tests/shelf-model.test.js
+node tests/convert.test.js
 python3 -I tests/test_shake.py
 python3 -I tests/test_pointer_target.py
 python3 -I tests/test_paste.py
@@ -184,4 +222,5 @@ because the shell caches service code. Bar icon changes reload on save.
 
 ## License
 
-MIT
+MIT. File conversion is ported from OmaFilee and done by Filee; see
+[NOTICE.md](NOTICE.md).

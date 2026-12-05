@@ -29,7 +29,9 @@
       "autoHideSeconds": 4,
       "removeAfterDragOut": true,
       "showCount": true,
-      "clearOnClose": true
+      "clearOnClose": true,
+      "keepOriginals": false,
+      "saveNextToOriginals": false
     },
     "schema": [
       {
@@ -86,6 +88,20 @@
         "label": "Empty the shelf when you close it",
         "defaultValue": true,
         "description": "The × on the shelf takes everything off it. Hiding the shelf from the bar icon, or letting it time out, keeps what is on it."
+      },
+      {
+        "key": "keepOriginals",
+        "type": "boolean",
+        "label": "Keep the originals after converting",
+        "defaultValue": false,
+        "description": "Off, a converted file takes the place of its original on the shelf. On, both stay. Only the shelf entry goes; the original file is never touched."
+      },
+      {
+        "key": "saveNextToOriginals",
+        "type": "boolean",
+        "label": "Save converted files next to the originals",
+        "defaultValue": false,
+        "description": "Off, converted files live only on the shelf until you drag them somewhere, and are cleaned up like clips. On, they are also saved in the original's folder."
       },
       {
         "key": "showCount",
