@@ -46,6 +46,8 @@ Panel {
   // ------------------------------------------------------------ the service
   property var store: null
   readonly property int count: store ? store.count : 0
+  // Keeps the icon showing in an Indicator Group, which hides it otherwise.
+  readonly property bool active: count > 0
 
   function bindStore() {
     if (!store) {
